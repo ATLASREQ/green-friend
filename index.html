@@ -302,6 +302,16 @@ footer .logo-f{font-family:'Unbounded';font-weight:700;color:var(--ink)}
   .today-badge,.tg-pill .tp-txt{display:none}
   .search{width:100%;margin-left:0}
 }
+.toast{display:flex;align-items:center;gap:12px}
+.toast .tundo{flex:none;border:1.5px solid rgba(234,246,216,.55);background:transparent;color:#EAF6D8;font-family:inherit;font-weight:800;font-size:13px;border-radius:9px;padding:6px 11px;cursor:pointer;white-space:nowrap}
+.toast .tundo:hover{background:rgba(234,246,216,.16)}
+.toast .tundo:disabled{opacity:.5;cursor:default}
+button.tchip{width:100%;text-align:left;font-family:inherit;cursor:pointer;transition:transform .15s,filter .15s}
+button.tchip:hover{transform:translateY(-1px);filter:brightness(.96)}
+button.tchip:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.pcard{scroll-margin-top:90px}
+.pcard.flash{animation:pflash 1.8s ease-out}
+@keyframes pflash{0%{box-shadow:0 0 0 0 rgba(95,170,60,0)}15%{box-shadow:0 0 0 6px rgba(95,170,60,.55)}100%{box-shadow:0 0 0 0 rgba(95,170,60,0)}}
 .pemoji{position:relative;cursor:pointer;background-size:cover;background-position:center}
 .pemoji.has-photo{font-size:0}
 .gf-cambadge{position:absolute;right:-5px;bottom:-5px;font-size:13px;line-height:1;background:#fff;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.25);pointer-events:none}
@@ -337,8 +347,8 @@ footer .logo-f{font-family:'Unbounded';font-weight:700;color:var(--ink)}
     <a class="logo" href="#top"><span class="leaf">🌿</span>GREEN&nbsp;FRIEND</a>
     <nav>
       <a href="#mine">Мои растения</a>
-      <a href="#catalog">Каталог</a>
       <a href="#plan">План</a>
+      <a href="#catalog">Каталог</a>
       <a href="#tg">Telegram</a>
     </nav>
     <span class="today-badge" id="todayBadge" hidden></span>
@@ -395,9 +405,17 @@ footer .logo-f{font-family:'Unbounded';font-weight:700;color:var(--ink)}
     </div>
   </section>
 
+  <section id="plan">
+    <div class="wrap">
+      <div class="sec-head reveal"><span class="sec-num">02</span><h2>План на 2 недели</h2><span class="sec-meta" id="planMeta"></span></div>
+      <div class="days reveal" id="days"></div>
+      <div class="legend"><span>💧 полив</span><span>🧪 подкормка (в сезон)</span><span>🪴 пересадка</span><span style="margin-left:auto">напоминания приходят в 20:00 и 22:00 МСК</span></div>
+    </div>
+  </section>
+
   <section id="catalog">
     <div class="wrap">
-      <div class="sec-head reveal"><span class="sec-num">02</span><h2>Каталог растений</h2><span class="sec-meta">55 самых популярных в России + свои карточки</span></div>
+      <div class="sec-head reveal"><span class="sec-num">03</span><h2>Каталог растений</h2><span class="sec-meta">55 самых популярных в России + свои карточки</span></div>
 
       <button class="builder-toggle reveal" id="catToggle">🌿 Каталог растений — раскрыть <span class="arr">▾</span></button>
       <div class="collapse" id="catWrap"><div>
@@ -432,14 +450,6 @@ footer .logo-f{font-family:'Unbounded';font-weight:700;color:var(--ink)}
         <div class="cat-grid" id="catGrid"></div>
 
       </div></div>
-    </div>
-  </section>
-
-  <section id="plan">
-    <div class="wrap">
-      <div class="sec-head reveal"><span class="sec-num">03</span><h2>План на 2 недели</h2><span class="sec-meta" id="planMeta"></span></div>
-      <div class="days reveal" id="days"></div>
-      <div class="legend"><span>💧 полив</span><span>🧪 подкормка (в сезон)</span><span>🪴 пересадка</span><span style="margin-left:auto">напоминания приходят в 20:00 и 22:00 МСК</span></div>
     </div>
   </section>
 
@@ -1374,8 +1384,9 @@ async function gfConnectTelegram(){
 
   /* ── Полить всё / совет дня / панель / бэкап ── */
   function gfWaterAll(){const now=Date.now();const due=state.mine.filter(m=>m.nextWater<=now);if(!due.length){toast('Все политы — молодец! 🌿');return;}
+    const snaps=due.map(m=>snapCare('water',m));
     due.forEach(m=>{m.lastWater=now;m.nextWater=(typeof gfNextWaterAt==='function')?gfNextWaterAt(m,now):now+m.water*DAY;m.notified=m.notified||{};m.notified.water=0;persistPlant(m);gfFun.log.push({k:'water',at:now,id:m.id,n:m.nickname||m.name});});
-    gfFunSave();renderAll();gfCheckBadges(false);gfDropSound();gfConfetti();gfUpdateWaterAll();toast('💧 Полито '+due.length+' '+gfPlural(due.length,'растение','растения','растений')+'!');}
+    gfFunSave();renderAll();gfCheckBadges(false);gfDropSound();gfConfetti();gfUpdateWaterAll();toast('💧 Полито '+due.length+' '+gfPlural(due.length,'растение','растения','растений')+'!','',{action:{label:'↩ Отменить',run:()=>{undoCare('water',snaps);gfUpdateWaterAll()}}});}
   function gfUpdateWaterAll(){const el=document.getElementById('gfWaterAll');if(!el)return;const due=state.mine.filter(m=>m.nextWater<=Date.now()).length;if(due>0){el.classList.add('show');el.textContent='💧 Полить всё · '+due;}else el.classList.remove('show');}
   const GF_TIPS=['Большинство комнатных гибнет от перелива, а не от засухи.','Зимой полив реже: растения спят и пьют меньше.','Проверь грунт пальцем: просох на 2–3 см — пора поливать.','Отстоянная вода комнатной температуры — лучший выбор.','Дренажные отверстия обязательны: корни не должны стоять в воде.','Жёлтые нижние листья — часто норма, а не болезнь.','Опрыскивание не заменяет полив — оно про влажность воздуха.','Подкормка работает только в сезон роста (обычно март–октябрь).','Не переставляй фикусы без нужды — они сбрасывают листья от стресса.','Суккуленты лучше забыть полить, чем полить дважды.','Протирай листья от пыли — им легче дышать и ловить свет.','Пересаживай весной: так растение быстрее освоит новый грунт.'];
   function gfTipBar(){const grid=document.getElementById('mineGrid');if(!grid||document.getElementById('gfTipBar'))return;const today=new Date().toDateString();if(gfFun.tipDismissed===today)return;const tips=GF_TIPS.concat(PLANTS.map(p=>p.tip).filter(Boolean));const tip=tips[Math.floor(Date.now()/DAY)%tips.length];const bar=document.createElement('div');bar.className='gf-tipbar';bar.id='gfTipBar';bar.innerHTML='<span>🌱</span><span class="gf-tiptext"><b>Совет дня:</b> </span><button class="gf-tipx">✕</button>';bar.querySelector('.gf-tiptext').appendChild(document.createTextNode(tip));bar.querySelector('.gf-tipx').onclick=()=>{gfFun.tipDismissed=today;gfFunSave();bar.remove();};grid.parentElement.insertBefore(bar,grid);}
@@ -1418,6 +1429,7 @@ async function gfConnectTelegram(){
     grid.addEventListener('click',e=>{openPhoto(e.target)});
     grid.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-photo]')){e.preventDefault();openPhoto(e.target)}});
   }
+  window.gfUndoLog=(k,id)=>{for(let i=gfFun.log.length-1;i>=0;i--){if(gfFun.log[i].k===k&&gfFun.log[i].id===id){gfFun.log.splice(i,1);break}}gfFunSave();gfUpdateWaterAll();if(gfOverlay&&gfOverlay.classList.contains('open'))gfRenderPanel()};
   window.gfUpdateWaterAll=gfUpdateWaterAll;gfUpdateWaterAll();setInterval(gfUpdateWaterAll,20000);
   document.addEventListener('click',gfCareLogger,true);
 })();
@@ -1857,13 +1869,14 @@ $('#mineGrid').addEventListener('click',async e=>{
   if(a){
     const m=state.mine[+a.dataset.i];
     const now=Date.now();
+    const kind=a.dataset.act,snap=snapCare(kind,m);
     if(a.dataset.act==='water'){m.lastWater=now;m.nextWater=gfNextWaterAt(m,now);m.notified.water=0}
     if(a.dataset.act==='feed'){m.lastFeed=now;m.nextFeed=nextAt(m.feed);m.notified.feed=0}
     if(a.dataset.act==='repot'){m.lastRepot=now;m.nextRepot=nextAt(m.repot*30);m.notified.repot=0}
     persistPlant(m);
     burst(a,a.dataset.act==='water'?'💧':a.dataset.act==='feed'?'✨':'🌱');
     const done={water:'полито 💧',feed:'подкормлено 🧪',repot:'пересажено 🪴'};
-    setTimeout(()=>{renderAll();toast(`${m.emoji} ${m.nickname||m.name}: ${done[a.dataset.act]}. Следующее напоминание — через ${a.dataset.act==='repot'?m.repot+' мес.':(a.dataset.act==='water'?Math.round((m.nextWater-m.lastWater)/DAY):m.feed)+' дн.'} в 20:00`)},260);
+    setTimeout(()=>{renderAll();toast(`${m.emoji} ${m.nickname||m.name}: ${done[a.dataset.act]}. Следующее напоминание — через ${a.dataset.act==='repot'?m.repot+' мес.':(a.dataset.act==='water'?Math.round((m.nextWater-m.lastWater)/DAY):m.feed)+' дн.'} в 20:00`,'',{action:{label:'↩ Отменить',run:()=>undoCare(kind,[snap])}})},260);
     return;
   }
   const d=e.target.closest('[data-del]');
@@ -2078,7 +2091,7 @@ function renderCalendar(){
       tasks(m).forEach(t=>{
         if(t.type==='feed'&&t.sleep)return;
         const td=new Date(t.due);td.setHours(0,0,0,0);
-        if(+td===+d){total++;chips.push(`<span class="tchip ${ {water:'tw',feed:'tf',repot:'tr'}[t.type] }">${t.emoji} ${esc(m.nickname||m.name)}</span>`)}
+        if(+td===+d){total++;chips.push(`<button type="button" class="tchip ${ {water:'tw',feed:'tf',repot:'tr'}[t.type] }" data-goto="${esc(m.id)}" title="Перейти к растению">${t.emoji} ${esc(m.nickname||m.name)}</button>`)}
       });
     });
     html+=`<div class="day ${i===0?'today':''}"><div class="wd">${d.toLocaleDateString('ru-RU',{weekday:'short'})}${i===0?' · сегодня':''}</div><div class="dt">${d.getDate()}</div>${chips.slice(0,4).join('')}${chips.length>4?`<span class="more">ещё ${chips.length-4}…</span>`:''}${chips.length===0?'<span class="free">свободный день</span>':''}</div>`;
@@ -2086,6 +2099,19 @@ function renderCalendar(){
   $('#days').innerHTML=html;
   $('#planMeta').textContent=total?`${total} задач за 14 дней`:'задач нет — можно выдохнуть';
 }
+
+function goToPlant(id){
+  const m=state.mine.find(x=>x.id===id);if(!m)return;
+  if(state.roomFilter&&m.room!==state.roomFilter){state.roomFilter='';saveLocal();renderMine()}
+  const card=[...document.querySelectorAll('#mineGrid .pcard')].find(c=>c.dataset.id===id);
+  if(!card)return;
+  const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  card.scrollIntoView({behavior:reduce?'auto':'smooth',block:'center'});
+  card.classList.remove('flash');void card.offsetWidth;card.classList.add('flash');
+  setTimeout(()=>card.classList.remove('flash'),2000);
+  card.tabIndex=-1;try{card.focus({preventScroll:true})}catch(e){}
+}
+$('#days').addEventListener('click',e=>{const c=e.target.closest('[data-goto]');if(c)goToPlant(c.dataset.goto)});
 
 /* ============ ШАПКА И ГЕРОЙ ============ */
 function updateHeader(){
@@ -2140,11 +2166,35 @@ $('#btnBrowser').addEventListener('click',async()=>{
 });
 
 /* ============ ТОСТЫ, ДЕКОР ============ */
-function toast(text,type){
+function toast(text,type,opts){
   const t=document.createElement('div');
-  t.className='toast'+(type?' '+type:'');t.textContent=text;
+  t.className='toast'+(type?' '+type:'');
+  const txt=document.createElement('span');txt.textContent=text;t.appendChild(txt);
+  const dismiss=()=>{t.classList.add('out');setTimeout(()=>t.remove(),320)};
+  let life=3800;
+  if(opts&&opts.action){
+    life=opts.duration||8000;
+    const b=document.createElement('button');b.type='button';b.className='tundo';b.textContent=opts.action.label;
+    b.onclick=()=>{b.disabled=true;try{opts.action.run()}finally{dismiss()}};
+    t.appendChild(b);
+  }
   $('#toasts').appendChild(t);
-  setTimeout(()=>{t.classList.add('out');setTimeout(()=>t.remove(),320)},3800);
+  setTimeout(dismiss,life);
+}
+/* ───── Отмена случайного ухода ───── */
+const CARE_KEYS={water:['lastWater','nextWater'],feed:['lastFeed','nextFeed'],repot:['lastRepot','nextRepot']};
+function snapCare(kind,m){const K=CARE_KEYS[kind];return {id:m.id,last:m[K[0]],next:m[K[1]],notified:m.notified&&m.notified[kind]}}
+function undoCare(kind,snaps){
+  const K=CARE_KEYS[kind];let n=0;
+  snaps.forEach(s=>{
+    const m=state.mine.find(x=>x.id===s.id);if(!m)return;
+    m[K[0]]=s.last;m[K[1]]=s.next;
+    m.notified=m.notified||{};m.notified[kind]=s.notified||0;
+    persistPlant(m);n++;
+    if(window.gfUndoLog)window.gfUndoLog(kind,s.id);
+  });
+  renderAll();
+  toast(n?'↩ Отменено':'Это растение уже удалено','warn');
 }
 $('#tickerTrack').innerHTML=(TIPS.map(t=>`<span>✦ ${t}</span>`).join('')).repeat(2);
 $('#heroDate').textContent=new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long'});
