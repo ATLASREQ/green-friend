@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Golos+Text:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.min.js"></script>
 <style>
 :root{
   --bg:#F3F7EC; --bg2:#E9F1DC; --card:#FFFFFF;
@@ -302,6 +302,12 @@ footer .logo-f{font-family:'Unbounded';font-weight:700;color:var(--ink)}
   .today-badge,.tg-pill .tp-txt{display:none}
   .search{width:100%;margin-left:0}
 }
+.pemoji{position:relative;cursor:pointer;background-size:cover;background-position:center}
+.pemoji.has-photo{font-size:0}
+.gf-cambadge{position:absolute;right:-5px;bottom:-5px;font-size:13px;line-height:1;background:#fff;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.25);pointer-events:none}
+.gf-season{font-size:12px;font-weight:700;color:#2b62a0;background:#e4eefb;border-radius:999px;padding:3px 9px;margin-left:6px;white-space:nowrap}
+.ints .gf-reset{margin-left:6px;width:28px;height:28px;border-radius:8px;border:1.5px solid #b9cf9a;background:#fff;color:#41603c;font-size:15px;cursor:pointer;line-height:1;padding:0}
+.ccard:focus-visible,.pemoji:focus-visible,.act:focus-visible,.btn:focus-visible,.addbtn:focus-visible,.gf-reset:focus-visible{outline:3px solid var(--green);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
   .reveal{opacity:1;transform:none}
@@ -465,16 +471,22 @@ footer .logo-f{font-family:'Unbounded';font-weight:700;color:var(--ink)}
         </div>
         <ol class="plain">
           <li>Создайте <b>одного общего бота</b>: <code>@BotFather</code> → <code>/newbot</code> → скопируйте токен.</li>
-          <li>Создайте проект на <code>supabase.com</code>, выполните <b>SQL-скрипт</b> ниже; в <b>Authentication → Providers → Email</b> отключите «Confirm email».</li>
+          <li>Создайте проект на <code>supabase.com</code>, выполните <b>SQL-скрипт</b> ниже (его безопасно запускать повторно — он ничего не удаляет); в <b>Authentication → Providers → Email</b> отключите «Confirm email».</li>
           <li>В <b>Authentication → URL Configuration</b> укажите Site URL вашего сайта — иначе не будут работать письма сброса пароля.</li>
-          <li>Задайте секреты и задеплойте обе Edge Functions (<b>tg-webhook</b> и <b>reminders</b>) — код ниже.</li>
-          <li>Подключите вебхук (инструкция ниже) — бот начнёт принимать /start от пользователей.</li>
-          <li>Создайте <b>cron-задачу</b> для функции reminders с расписанием <code>0 17,19 * * *</code> (20:00 и 22:00 МСК).</li>
+          <li>Задайте секреты <code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_SECRET_TOKEN</code> и задеплойте обе Edge Functions (<b>tg-webhook</b> и <b>reminders</b>) — код ниже.</li>
+          <li>Подключите вебхук (инструкция ниже) — бот начнёт принимать /start с кодом привязки.</li>
+          <li>Создайте <b>cron-задачу</b> для функции reminders с расписанием <code>0 17,19 * * *</code> и заголовком <code>x-gf-secret</code>, и только потом задайте секрет <code>CRON_SECRET</code> — в таком порядке напоминания не прервутся.</li>
           <li>Впишите url, anon key и имя бота в <code>OWNER_CONFIG</code> вверху index.html и выкладывайте сайт. Эта панель после этого исчезнет у всех.</li>
         </ol>
         <div class="warn-note">🔒 Безопасность: anon key публичный — доступ к данным ограничивает Row Level Security (каждый видит только своё). Токен бота и service_role ключ живут только в секретах сервера и в браузер не попадают.</div>
 
-        <details class="code"><summary>📋 SQL: таблицы, права, счётчики<button class="copybtn" data-copy="sqlCode" type="button">копировать</button></summary><pre id="sqlCode">create table if not exists public.plants (
+        <details class="code"><summary>📋 SQL: таблицы, права, счётчики<button class="copybtn" data-copy="sqlCode" type="button">копировать</button></summary><pre id="sqlCode">-- ═══════════════════════════════════════════════════════════════
+-- Green Friend · схема БД Supabase
+-- Скрипт можно запускать ПОВТОРНО: он ничего не удаляет и не трогает данные.
+-- ═══════════════════════════════════════════════════════════════
+
+-- ── Таблицы ────────────────────────────────────────────────────
+create table if not exists public.plants (
   id uuid primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
   sid text not null,
@@ -482,6 +494,7 @@ footer .logo-f{font-family:'Unbounded';font-weight:700;color:var(--ink)}
   water_days int, feed_days int, repot_months int,
   feed_from int, feed_to int,
   light text, humidity text, temp text, tip text, toxic boolean,
+  photo text,
   last_water timestamptz, last_feed timestamptz, last_repot timestamptz,
   next_water_at timestamptz, next_feed_at timestamptz, next_repot_at timestamptz,
   last_reminded_at timestamptz,
@@ -503,36 +516,83 @@ create table if not exists public.profiles (
   tg_connected_at timestamptz,
   created_at timestamptz default now()
 );
+-- Одноразовые коды привязки Telegram (живут 10 минут, пишет сайт, читает только вебхук)
+create table if not exists public.tg_link_codes (
+  code text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  expires_at timestamptz not null,
+  created_at timestamptz default now()
+);
+
+-- ── Миграция старых баз (если таблицы уже были созданы раньше) ──
+alter table public.plants add column if not exists feed_from int;
+alter table public.plants add column if not exists feed_to int;
+alter table public.plants add column if not exists next_water_at timestamptz;
+alter table public.plants add column if not exists next_feed_at timestamptz;
+alter table public.plants add column if not exists next_repot_at timestamptz;
+alter table public.plants add column if not exists last_reminded_at timestamptz;
+alter table public.plants add column if not exists notified jsonb default '{}'::jsonb;
+alter table public.plants add column if not exists photo text;
+alter table public.custom_species add column if not exists feed_from int;
+alter table public.custom_species add column if not exists feed_to int;
+
+update public.plants set
+  next_water_at = date_trunc('day', last_water + (water_days||' days')::interval) + interval '17 hours'
+where next_water_at is null and last_water is not null and water_days is not null;
+update public.plants set
+  next_feed_at  = date_trunc('day', last_feed  + (feed_days||' days')::interval)  + interval '17 hours'
+where next_feed_at is null and last_feed is not null and feed_days is not null;
+update public.plants set
+  next_repot_at = date_trunc('day', last_repot + ((repot_months*30)||' days')::interval) + interval '17 hours'
+where next_repot_at is null and last_repot is not null and repot_months is not null;
+
+-- ── Индексы ────────────────────────────────────────────────────
+create index if not exists plants_user_id_idx on public.plants(user_id);
+create index if not exists custom_species_user_id_idx on public.custom_species(user_id);
+create index if not exists profiles_chat_id_idx on public.profiles(chat_id);
+create index if not exists tg_link_codes_user_idx on public.tg_link_codes(user_id);
+
+-- ── Row Level Security ─────────────────────────────────────────
 alter table public.plants enable row level security;
 alter table public.custom_species enable row level security;
 alter table public.profiles enable row level security;
-create policy "plants own" on public.plants for all using (auth.uid()=user_id) with check (auth.uid()=user_id);
-create policy "custom own" on public.custom_species for all using (auth.uid()=user_id) with check (auth.uid()=user_id);
-create policy "profiles own" on public.profiles for all using (auth.uid()=id) with check (auth.uid()=id);
+alter table public.tg_link_codes enable row level security;
 
--- Публичные счётчики для шапки сайта
+drop policy if exists "plants own" on public.plants;
+create policy "plants own" on public.plants
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "custom own" on public.custom_species;
+create policy "custom own" on public.custom_species
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- profiles: пользователь может читать свою строку и ОТКЛЮЧИТЬ Telegram (chat_id → null).
+-- Подставить произвольный chat_id с сайта нельзя — привязку делает только вебхук (service_role).
+drop policy if exists "profiles own" on public.profiles;
+drop policy if exists "profiles read own" on public.profiles;
+drop policy if exists "profiles unlink own" on public.profiles;
+create policy "profiles read own" on public.profiles
+  for select using (auth.uid() = id);
+create policy "profiles unlink own" on public.profiles
+  for update using (auth.uid() = id) with check (auth.uid() = id and chat_id is null);
+
+-- tg_link_codes: сайт может только создать код для себя (не дольше чем на час вперёд)
+drop policy if exists "codes insert own" on public.tg_link_codes;
+create policy "codes insert own" on public.tg_link_codes
+  for insert with check (auth.uid() = user_id and expires_at &lt;= now() + interval '1 hour');
+
+-- ── Публичные счётчики для шапки сайта ─────────────────────────
 create or replace function public.gf_stats() returns json
 language sql stable security definer set search_path = public
 as $$ select json_build_object(
   'users', (select count(*) from auth.users),
   'plants', (select count(*) from public.plants)
 ); $$;
-
--- ЕСЛИ ТАБЛИЦЫ УЖЕ СОЗДАНЫ: миграция на фиксированное время
-alter table public.plants add column if not exists feed_from int;
-alter table public.plants add column if not exists feed_to int;
-alter table public.plants add column if not exists next_water_at timestamptz;
-alter table public.plants add column if not exists next_feed_at timestamptz;
-alter table public.plants add column if not exists next_repot_at timestamptz;
-alter table public.custom_species add column if not exists feed_from int;
-alter table public.custom_species add column if not exists feed_to int;
-update public.plants set
-  next_water_at = date_trunc('day', last_water + (water_days||' days')::interval) + interval '17 hours',
-  next_feed_at  = date_trunc('day', last_feed  + (feed_days||' days')::interval)  + interval '17 hours',
-  next_repot_at = date_trunc('day', last_repot + (repot_months*30||' days')::interval) + interval '17 hours'
-where next_water_at is null;</pre></details>
+revoke all on function public.gf_stats() from public;
+grant execute on function public.gf_stats() to anon, authenticated;</pre></details>
 
         <details class="code"><summary>🤖 Edge Function «tg-webhook» — принимает /start<button class="copybtn" data-copy="hookCode" type="button">копировать</button></summary><pre id="hookCode">// supabase/functions/tg-webhook/index.ts
+// Принимает обновления от Telegram. Привязка чата — по одноразовому коду из таблицы tg_link_codes.
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const sb = createClient(
@@ -540,57 +600,119 @@ const sb = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
 );
 const BOT = Deno.env.get("TELEGRAM_BOT_TOKEN")!;
+const SECRET = Deno.env.get("TELEGRAM_SECRET_TOKEN");
+
+const CODE_RE = /^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{8,64})\s*$/;
 
 async function send(chat_id: string, text: string) {
-  await fetch(`https://api.telegram.org/bot${BOT}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id, text }),
+  try {
+    await fetch(`https://api.telegram.org/bot${BOT}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id, text }),
+    });
+  } catch (e) {
+    console.error("send failed", e);
+  }
+}
+
+async function link(chatId: string, code: string) {
+  // чистим просроченные коды
+  await sb.from("tg_link_codes").delete().lt("expires_at", new Date().toISOString());
+
+  const { data: row } = await sb
+    .from("tg_link_codes")
+    .select("code,user_id,expires_at")
+    .eq("code", code)
+    .maybeSingle();
+
+  if (!row || Date.parse(row.expires_at) &lt; Date.now()) {
+    await send(
+      chatId,
+      "⏳ Ссылка устарела или уже использована.\nВернитесь на сайт Green Friend и нажмите «Подключить Telegram» ещё раз."
+    );
+    return;
+  }
+
+  // один чат — один аккаунт (иначе напоминания придут дважды)
+  await sb.from("profiles").update({ chat_id: null }).eq("chat_id", chatId).neq("id", row.user_id);
+
+  const { error } = await sb.from("profiles").upsert({
+    id: row.user_id,
+    chat_id: chatId,
+    tg_connected_at: new Date().toISOString(),
   });
+  if (error) {
+    console.error("profiles upsert", error);
+    await send(chatId, "⚠️ Не получилось подключить напоминания. Попробуйте ещё раз чуть позже.");
+    return;
+  }
+
+  // код одноразовый: убираем все коды этого пользователя
+  await sb.from("tg_link_codes").delete().eq("user_id", row.user_id);
+
+  await send(
+    chatId,
+    "✅ Готово! Вы подключили напоминания Green Friend.\n\n" +
+      "Я напишу, когда растение действительно ждёт: полить 💧, подкормить 🧪 или пересадить 🪴. " +
+      "Напоминания приходят в 20:00 (и повтор в 22:00, если не отметили).\n\n" +
+      "/test — посмотреть пример напоминания\n/status — проверить привязку"
+  );
 }
 
 Deno.serve(async (req) =&gt; {
-  const secret = Deno.env.get("TELEGRAM_SECRET_TOKEN");
-  if (secret &amp;&amp; req.headers.get("x-telegram-bot-api-secret-token") !== secret) {
+  if (SECRET &amp;&amp; req.headers.get("x-telegram-bot-api-secret-token") !== SECRET) {
     return new Response("forbidden", { status: 403 });
   }
-  let update: any;
-  try { update = await req.json(); } catch { return new Response("ok"); }
-  const msg = update.message;
-  if (!msg?.text) return new Response("ok");
+  // Telegram повторяет запрос, пока не получит 200 — поэтому всегда отвечаем "ok"
+  try {
+    const update = await req.json();
+    const msg = update?.message;
+    if (!msg?.text || msg.chat?.type !== "private") return new Response("ok");
 
-  const chatId = String(msg.chat.id);
-  const text = msg.text.trim();
+    const chatId = String(msg.chat.id);
+    const text = String(msg.text).trim();
+    const m = text.match(CODE_RE);
 
-  const m = text.match(/^\/start(?:@\w*)?\s+([\w-]+)/);
-  if (m) {
-    await sb.from("profiles").upsert({
-      id: m[1], chat_id: chatId,
-      tg_connected_at: new Date().toISOString(),
-    });
-    await send(chatId,
-      "✅ Готово! Вы подключили напоминания Green Friend.\n\n" +
-      "Я напишу, когда растение действительно ждёт: полить 💧, подкормить 🧪 или пересадить 🪴. Напоминания приходят в 20:00 (и повтор в 22:00, если не отметили).\n\n" +
-      "/test — посмотреть пример напоминания");
-  } else if (text.startsWith("/test")) {
-    await send(chatId,
-      "🧪 Пример напоминания:\n\n🌿 Green Friend напоминает!\n🗓 среда, 19 августа\n\n" +
-      "💧 Полить: 🌿 Монстера · Кухня\n🧪 Подкормить: 🌳 Фикус · Гостиная\n\n" +
-      "Хорошего дня вашим зелёным! 🪴");
-  } else if (text.startsWith("/status")) {
-    const { data } = await sb.from("profiles").select("id").eq("chat_id", chatId).maybeSingle();
-    await send(chatId, data
-      ? "✅ Чат привязан к аккаунту. Напоминания приходят в 20:00 и 22:00 МСК."
-      : "⚠️ Чат не привязан. Нажмите «Start» по ссылке с сайта Green Friend.");
-  } else {
-    await send(chatId, "Я бот Green Friend 🌿\n\n/test — пример напоминания\n/status — проверить привязку\n\nПодключение — по ссылке с сайта.");
+    if (m) {
+      await link(chatId, m[1]);
+    } else if (/^\/start(?:@\w+)?$/.test(text)) {
+      await send(
+        chatId,
+        "Я бот Green Friend 🌿\n\nЧтобы подключить напоминания, откройте сайт и нажмите «Подключить Telegram» — откроется эта же ссылка с кодом."
+      );
+    } else if (text.startsWith("/test")) {
+      await send(
+        chatId,
+        "🧪 Пример напоминания:\n\n🌿 Green Friend напоминает!\n🗓 среда, 19 августа\n\n" +
+          "💧 Полить: 🌿 Монстера · Кухня\n🧪 Подкормить: 🌳 Фикус · Гостиная\n\n" +
+          "Хорошего дня вашим зелёным! 🪴"
+      );
+    } else if (text.startsWith("/status")) {
+      const { data } = await sb.from("profiles").select("id").eq("chat_id", chatId).maybeSingle();
+      await send(
+        chatId,
+        data
+          ? "✅ Чат привязан к аккаунту. Напоминания приходят в 20:00 и 22:00 МСК."
+          : "⚠️ Чат не привязан. Нажмите «Подключить Telegram» на сайте Green Friend."
+      );
+    } else {
+      await send(
+        chatId,
+        "Я бот Green Friend 🌿\n\n/test — пример напоминания\n/status — проверить привязку\n\nПодключение — по кнопке на сайте."
+      );
+    }
+  } catch (e) {
+    console.error("webhook error", e);
   }
   return new Response("ok");
 });</pre></details>
 
         <details class="code"><summary>⏰ Edge Function «reminders» — напоминания в 20:00 МСК<button class="copybtn" data-copy="fnCode" type="button">копировать</button></summary><pre id="fnCode">// supabase/functions/reminders/index.ts
-// Cron (0 17,19 * * * UTC = 20:00 и 22:00 МСК) шлёт напоминания.
-// Подкормка — только в сезон роста растения.
+// Cron (0 17,19 * * * UTC = 20:00 и 22:00 МСК) шлёт напоминания. Подкормка — только в сезон роста.
+//
+// Защита: если задан секрет CRON_SECRET, функция отвечает только на запросы с заголовком
+// x-gf-secret: &lt;CRON_SECRET&gt; (также принимается x-cron-secret). Пока секрет не задан — работает как раньше (для плавной миграции).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const sb = createClient(
@@ -598,13 +720,19 @@ const sb = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
 );
 const BOT = Deno.env.get("TELEGRAM_BOT_TOKEN")!;
+const CRON_SECRET = Deno.env.get("CRON_SECRET");
 
+const PAGE = 500; // PostgREST отдаёт максимум 1000 строк за запрос — читаем страницами
+const MSK = 3 * 3600e3;
+
+// сезон подкормки по умолчанию для особых видов (если в строке растения нет feed_from/feed_to)
 const OVR: Record&lt;string, [number, number]&gt; = {
   cyclamen: [10, 3], lithops: [10, 3], azalea: [2, 9],
   phalaenopsis: [1, 12], saintpaulia: [1, 12],
 };
 
-function json(o: any, s = 200) {
+const sleep = (ms: number) =&gt; new Promise((r) =&gt; setTimeout(r, ms));
+function json(o: unknown, s = 200) {
   return new Response(JSON.stringify(o), {
     status: s, headers: { "Content-Type": "application/json" },
   });
@@ -629,59 +757,125 @@ function advance(ts: number, now: number) {
   return t;
 }
 
-Deno.serve(async () =&gt; {
-  const { data: plants, error } = await sb.from("plants").select("*");
-  if (error || !plants) return json({ error: error?.message }, 500);
-
-  const now = Date.now();
-  const month = new Date().getMonth() + 1;
-  const dueByUser: Record&lt;string, { lines: string[]; patches: { id: string; patch: any }[] }&gt; = {};
-
-  for (const p of plants) {
-    const ov = OVR[p.sid];
-    const fa = p.feed_from ?? ov?.[0] ?? 3;
-    const fb = p.feed_to ?? ov?.[1] ?? 10;
-    const feedInSeason = fa &lt;= fb ? (month &gt;= fa &amp;&amp; month &lt;= fb) : (month &gt;= fa || month &lt;= fb);
-
-    const jobs: [string, string, number][] = [
-      ["💧 Полить", "next_water_at", Date.parse(p.next_water_at)],
-      ["🪴 Пересадить", "next_repot_at", Date.parse(p.next_repot_at)],
-    ];
-    if (feedInSeason) jobs.push(["🧪 Подкормить", "next_feed_at", Date.parse(p.next_feed_at)]);
-
-    const due = jobs.filter(([, , d]) =&gt; !isNaN(d) &amp;&amp; d &lt;= now);
-    if (!due.length) continue;
-
-    const bucket = (dueByUser[p.user_id] ||= { lines: [], patches: [] });
-    const patch: any = {};
-    due.forEach(([label, col, d]) =&gt; {
-      bucket.lines.push(`${label}: ${p.emoji} ${p.nickname || p.name}${p.room ? ` · ${p.room}` : ""}`);
-      patch[col] = new Date(advance(d, now)).toISOString();
-    });
-    bucket.patches.push({ id: p.id, patch });
+async function loadDuePlants(nowIso: string) {
+  const out: any[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await sb
+      .from("plants")
+      .select("id,user_id,sid,name,emoji,nickname,room,feed_from,feed_to,next_water_at,next_feed_at,next_repot_at")
+      .or(`next_water_at.lte.${nowIso},next_feed_at.lte.${nowIso},next_repot_at.lte.${nowIso}`)
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) throw error;
+    out.push(...(data ?? []));
+    if (!data || data.length &lt; PAGE) break;
   }
+  return out;
+}
 
-  let sent = 0;
-  for (const [uid, b] of Object.entries(dueByUser)) {
-    const { data: prof } = await sb.from("profiles")
-      .select("chat_id").eq("id", uid).maybeSingle();
-    if (!prof?.chat_id) continue;
-    const text = `🌿 Green Friend напоминает!\n🗓 ${new Date().toLocaleDateString("ru-RU", {
-      weekday: "long", day: "numeric", month: "long",
-    })}\n\n${b.lines.join("\n")}\n\nХорошего дня вашим зелёным! 🪴`;
+async function loadChats(userIds: string[]) {
+  const chats = new Map&lt;string, string&gt;();
+  for (let i = 0; i &lt; userIds.length; i += 100) {
+    const { data, error } = await sb
+      .from("profiles").select("id,chat_id")
+      .in("id", userIds.slice(i, i + 100)).not("chat_id", "is", null);
+    if (error) throw error;
+    (data ?? []).forEach((p) =&gt; chats.set(p.id, p.chat_id));
+  }
+  return chats;
+}
+
+// "ok" — доставлено; "blocked" — пользователь заблокировал бота / чат недоступен; "retry" — попробуем в следующий слот
+async function sendTg(chat_id: string, text: string): Promise&lt;"ok" | "blocked" | "retry"&gt; {
+  try {
     const r = await fetch(`https://api.telegram.org/bot${BOT}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: prof.chat_id, text }),
+      body: JSON.stringify({ chat_id, text }),
     });
-    if (r.ok) {
-      sent++;
-      for (const { id, patch } of b.patches) {
-        await sb.from("plants").update(patch).eq("id", id);
-      }
-    }
+    if (r.ok) return "ok";
+    const body = await r.json().catch(() =&gt; ({}));
+    const desc = String(body?.description ?? "");
+    if (r.status === 403 || (r.status === 400 &amp;&amp; /chat not found|user is deactivated/i.test(desc))) return "blocked";
+    console.error("telegram error", r.status, desc);
+    return "retry";
+  } catch (e) {
+    console.error("telegram fetch failed", e);
+    return "retry";
   }
-  return json({ users: Object.keys(dueByUser).length, sent });
+}
+
+Deno.serve(async (req) =&gt; {
+  const provided = req.headers.get("x-gf-secret") ?? req.headers.get("x-cron-secret");
+  if (CRON_SECRET &amp;&amp; provided !== CRON_SECRET) {
+    return json({ error: "forbidden" }, 403);
+  }
+  try {
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const month = new Date(now + MSK).getUTCMonth() + 1; // месяц по Москве
+
+    const plants = await loadDuePlants(nowIso);
+    const dueByUser: Record&lt;string, { lines: string[]; patches: { id: string; patch: any }[] }&gt; = {};
+
+    for (const p of plants) {
+      const ov = OVR[p.sid];
+      const fa = p.feed_from ?? ov?.[0] ?? 3;
+      const fb = p.feed_to ?? ov?.[1] ?? 10;
+      const feedInSeason = fa &lt;= fb ? (month &gt;= fa &amp;&amp; month &lt;= fb) : (month &gt;= fa || month &lt;= fb);
+
+      const jobs: [string, string, number][] = [
+        ["💧 Полить", "next_water_at", Date.parse(p.next_water_at)],
+        ["🪴 Пересадить", "next_repot_at", Date.parse(p.next_repot_at)],
+      ];
+      if (feedInSeason) jobs.push(["🧪 Подкормить", "next_feed_at", Date.parse(p.next_feed_at)]);
+
+      const due = jobs.filter(([, , d]) =&gt; !isNaN(d) &amp;&amp; d &lt;= now);
+      if (!due.length) continue;
+
+      const bucket = (dueByUser[p.user_id] ||= { lines: [], patches: [] });
+      const patch: any = { last_reminded_at: nowIso };
+      due.forEach(([label, col, d]) =&gt; {
+        bucket.lines.push(`${label}: ${p.emoji} ${p.nickname || p.name}${p.room ? ` · ${p.room}` : ""}`);
+        patch[col] = new Date(advance(d, now)).toISOString();
+      });
+      bucket.patches.push({ id: p.id, patch });
+    }
+
+    const userIds = Object.keys(dueByUser);
+    const chats = userIds.length ? await loadChats(userIds) : new Map&lt;string, string&gt;();
+    const dateStr = new Date(now).toLocaleDateString("ru-RU", {
+      weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Moscow",
+    });
+
+    let sent = 0, blocked = 0, retry = 0;
+    for (const uid of userIds) {
+      const chat = chats.get(uid);
+      if (!chat) continue;
+      const b = dueByUser[uid];
+      const text = `🌿 Green Friend напоминает!\n🗓 ${dateStr}\n\n${b.lines.join("\n")}\n\nХорошего дня вашим зелёным! 🪴`;
+      const res = await sendTg(chat, text);
+      if (res === "ok") {
+        sent++;
+        for (let i = 0; i &lt; b.patches.length; i += 10) {
+          await Promise.all(
+            b.patches.slice(i, i + 10).map(({ id, patch }) =&gt; sb.from("plants").update(patch).eq("id", id))
+          );
+        }
+      } else if (res === "blocked") {
+        blocked++;
+        await sb.from("profiles").update({ chat_id: null }).eq("id", uid); // бот заблокирован — отвязываем
+      } else {
+        retry++;
+      }
+      await sleep(50); // лимит Telegram ~30 сообщений/сек
+    }
+
+    return json({ plants: plants.length, users: userIds.length, sent, blocked, retry, secured: !!CRON_SECRET });
+  } catch (e) {
+    console.error("reminders error", e);
+    return json({ error: String((e as any)?.message ?? e) }, 500);
+  }
 });</pre></details>
 
         <details class="code"><summary>🚀 Деплой, вебхук и cron<button class="copybtn" data-copy="cliCode" type="button">копировать</button></summary><pre id="cliCode"># 0. Бот: @BotFather → /newbot → копируем токен (один на всех)
@@ -702,10 +896,20 @@ supabase functions deploy reminders --no-verify-jwt
 # 4. Вебхук (один раз)
 curl "https://api.telegram.org/bot&lt;ТОКЕН&gt;/setWebhook?url=https://&lt;REF&gt;.supabase.co/functions/v1/tg-webhook&amp;secret_token=&lt;TELEGRAM_SECRET_TOKEN&gt;"
 
-# 5. Cron (панель Supabase или SQL): расписание 0 17,19 * * *
-#    (это 20:00 и 22:00 по Москве)
+# 5. Cron: SQL Editor. Расписание 0 17,19 * * * (20:00 и 22:00 по Москве).
+#    Тот же jobname заменит старую задачу.
+select cron.schedule('gf-reminders', '0 17,19 * * *', $$
+  select net.http_post(
+    url     := 'https://&lt;REF&gt;.supabase.co/functions/v1/reminders',
+    headers := jsonb_build_object('Content-Type','application/json','x-gf-secret','&lt;СЕКРЕТ&gt;'),
+    body    := '{}'::jsonb
+  );
+$$);
 
-# 6. Впишите url, anon key и имя бота в OWNER_CONFIG вверху index.html</pre></details>
+# 6. ТОЛЬКО ПОСЛЕ шага 5 включаем проверку секрета
+supabase secrets set CRON_SECRET=&lt;СЕКРЕТ&gt;
+
+# 7. Впишите url, anon key и имя бота в OWNER_CONFIG вверху index.html</pre></details>
       </div>
     </div>
   </section>
@@ -840,8 +1044,8 @@ const PLANTS=[
 {id:'maranta',name:'Маранта беложильчатая',latin:'Maranta leuconeura',emoji:'🙏',water:4,feed:14,repot:12,diff:2,tags:['shade','pet'],light:'Полутень',hum:'Высокая',temp:'18–24 °C',toxic:false,tip:'«Молитвенное растение»: вечером поднимает листья вверх.'},
 {id:'alocasia',name:'Алоказия',latin:'Alocasia amazonica',emoji:'🐘',water:4,feed:14,repot:12,diff:3,tags:[],light:'Яркий рассеянный',hum:'Высокая',temp:'18–25 °C',toxic:true,tip:'«Уши слона»: летом растит по крупному листу в месяц. Зимой может спать.'},
 {id:'fittonia',name:'Фиттония',latin:'Fittonia albivenis',emoji:'🩷',water:3,feed:14,repot:12,diff:2,tags:['pet'],light:'Яркий рассеянный',hum:'Высокая',temp:'18–24 °C',toxic:false,tip:'Драматично падает в обморок при засухе и оживает через час после полива.'},
-{id:'coleus',name:'Колеус',latin:'Coleus scutellarioides',emoji:'🌈',water:4,feed:10,repot:12,diff:1,tags:['easy','pet'],light:'Яркий',hum:'Умеренная',temp:'18–25 °C',toxic:false,tip:'Чем ярче свет, тем сочнее окраска. Прищипывайте цветочные стрелки.'},
-{id:'oxalis',name:'Кислица треугольная',latin:'Oxalis triangularis',emoji:'🔺',water:4,feed:14,repot:12,diff:1,tags:['easy','pet'],light:'Яркий рассеянный',hum:'Умеренная',temp:'16–24 °C',toxic:false,tip:'На ночь складывает листья-треугольники, как стая бабочек.'},
+{id:'coleus',name:'Колеус',latin:'Coleus scutellarioides',emoji:'🌈',water:4,feed:10,repot:12,diff:1,tags:['easy'],light:'Яркий',hum:'Умеренная',temp:'18–25 °C',toxic:true,tip:'Токсичен для кошек и собак (эфирные масла). Чем ярче свет, тем сочнее окраска. Прищипывайте цветочные стрелки.'},
+{id:'oxalis',name:'Кислица треугольная',latin:'Oxalis triangularis',emoji:'🔺',water:4,feed:14,repot:12,diff:1,tags:['easy'],light:'Яркий рассеянный',hum:'Умеренная',temp:'16–24 °C',toxic:true,tip:'Токсична для кошек и собак (оксалаты). На ночь складывает листья-треугольники, как стая бабочек.'},
 {id:'pilea',name:'Пилея пеперомиевидная',latin:'Pilea peperomioides',emoji:'🥞',water:6,feed:14,repot:12,diff:2,tags:['pet'],light:'Яркий рассеянный',hum:'Умеренная',temp:'18–24 °C',toxic:false,tip:'Поворачивайте горшок: листики тянутся к свету. Легко делится детками.'},
 {id:'peperomia',name:'Пеперомия туполистная',latin:'Peperomia obtusifolia',emoji:'🫒',water:7,feed:21,repot:24,diff:2,tags:['pet','shade'],light:'Свет / полутень',hum:'Умеренная',temp:'18–24 °C',toxic:false,tip:'Мясистые листья держат воду — давайте грунту просохнуть.'},
 {id:'hoya',name:'Хойя мясистая',latin:'Hoya carnosa',emoji:'🕯️',water:7,feed:21,repot:36,diff:2,tags:['bloom','pet'],light:'Яркий рассеянный',hum:'Умеренная',temp:'18–25 °C',toxic:false,tip:'Не срезайте отцветшие цветоносы — зацветут снова. Не двигайте во время бутонов.'},
@@ -859,8 +1063,8 @@ const PLANTS=[
 {id:'azalea',name:'Азалия',latin:'Rhododendron simsii',emoji:'🌷',water:4,feed:14,repot:24,diff:3,tags:['bloom'],light:'Яркий рассеянный',hum:'Высокая',temp:'12–18 °C',toxic:true,tip:'Любит кислую почву и прохладный подоконник.'},
 {id:'gloxinia',name:'Глоксиния',latin:'Sinningia speciosa',emoji:'🔔',water:5,feed:10,repot:12,diff:2,tags:['bloom'],light:'Яркий рассеянный',hum:'Умеренная',temp:'18–24 °C',toxic:true,tip:'Зимой надземная часть отмирает — храните горшок с клубнем в прохладе.'},
 {id:'poinsettia',name:'Пуансеттия',latin:'Euphorbia pulcherrima',emoji:'🎄',water:4,feed:14,repot:12,diff:3,tags:['bloom'],light:'Яркий',hum:'Умеренная',temp:'16–22 °C',toxic:true,tip:'«Рождественская звезда». После праздников срежьте побеги на треть.'},
-{id:'lemon',name:'Домашний лимон',latin:'Citrus limon',emoji:'🍋',water:5,feed:14,repot:24,diff:2,tags:['bloom','pet'],light:'Яркий, солнце',hum:'Умеренная',temp:'16–25 °C',toxic:false,tip:'Не любит перестановки и сквозняки. Для плодов опылите цветки кисточкой.'},
-{id:'mandarin',name:'Мандарин',latin:'Citrus reticulata',emoji:'🍊',water:5,feed:14,repot:24,diff:3,tags:['bloom','pet'],light:'Яркий, солнце',hum:'Умеренная',temp:'16–25 °C',toxic:false,tip:'Как лимон: не любит перестановки. Для плодов нужны прохладная зимовка и досветка.'},
+{id:'lemon',name:'Домашний лимон',latin:'Citrus limon',emoji:'🍋',water:5,feed:14,repot:24,diff:2,tags:['bloom'],light:'Яркий, солнце',hum:'Умеренная',temp:'16–25 °C',toxic:true,tip:'Листья и кожура токсичны для кошек и собак. Не любит перестановки и сквозняки. Для плодов опылите цветки кисточкой.'},
+{id:'mandarin',name:'Мандарин',latin:'Citrus reticulata',emoji:'🍊',water:5,feed:14,repot:24,diff:3,tags:['bloom'],light:'Яркий, солнце',hum:'Умеренная',temp:'16–25 °C',toxic:true,tip:'Листья и кожура токсичны для кошек и собак. Как лимон: не любит перестановки. Для плодов нужны прохладная зимовка и досветка.'},
 {id:'avocado',name:'Авокадо',latin:'Persea gratissima',emoji:'🥑',water:5,feed:14,repot:12,diff:2,tags:[],light:'Яркий рассеянный',hum:'Умеренная',temp:'18–25 °C',toxic:true,tip:'Из косточки растёт быстро; прищипните макушку, чтобы ветвилось. Плодов дома обычно не бывает.'},
 {id:'mango',name:'Манго',latin:'Mangifera indica',emoji:'🥭',water:5,feed:14,repot:12,diff:3,tags:[],light:'Яркий, солнце',hum:'Умеренная',temp:'20–28 °C',toxic:true,tip:'Сажайте косточку от полностью спелого плода. Тепло и солнце обязательны, зимой — досветка.'},
 {id:'rose-indoor',name:'Комнатная роза',latin:'Rosa chinensis',emoji:'🏵️',water:3,feed:10,repot:12,diff:3,tags:['bloom','pet'],light:'Яркий, солнце',hum:'Высокая',temp:'15–22 °C',toxic:false,tip:'Не любит жару и сухой воздух у батарей. Зимой досвечивайте и держите в прохладе.'}
@@ -886,15 +1090,16 @@ const TIPS=[
 'Опрыскивание не заменяет полив — оно про влажность воздуха',
 'Напоминания приходят в 20:00 и 22:00 — удобно для всех'
 ];
-const EMOJI_SET=['🌱','🌿','🍀','','🌴','','🌺','','🌷','','🌻','','🍂','','🌾','','','','🥑','','🌲','','🍇',''];
+const EMOJI_SET=['🌱','🌿','☘️','🍀','🎍','🪴','🌴','🌵','🌺','🌸','🌷','🌹','🌻','🌼','🍂','🍃','🌾','🌳','🌲','🥑','🍋','🍊','🍇','🍓'];
 
 /* ============ СОСТОЯНИЕ ============ */
 const DAY=86400000, LS='gf.data';
-const uid=()=>crypto.randomUUID();
+const uid=()=>{try{if(crypto.randomUUID)return crypto.randomUUID()}catch(e){}return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=crypto.getRandomValues(new Uint8Array(1))[0]&15;return (c==='x'?r:(r&3|8)).toString(16)})};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const defaults=()=>({mine:[],custom:[],roomFilter:'',deletedIds:[]});
+const defaults=()=>({mine:[],custom:[],roomFilter:'',deletedIds:[],pending:[],owner:null});
 let state=(()=>{try{const s=JSON.parse(localStorage.getItem(LS));if(s&&s.mine)return Object.assign(defaults(),s)}catch(e){}return defaults()})();
-const saveLocal=()=>localStorage.setItem(LS,JSON.stringify(state));
+/* фото живут только в облаке (слишком тяжёлые для localStorage) — при записи вырезаем */
+const saveLocal=()=>{try{localStorage.setItem(LS,JSON.stringify(state,(k,v)=>k==='photo'?undefined:v))}catch(e){console.warn('localStorage недоступен',e)}};
   /* ═══════════ v2 · СЕЗОННЫЙ ПОЛИВ ═══════════
    Ноябрь–февраль — период покоя: полив реже (×1.6, суккуленты ×2.5).
    Литопсы и цикламен — по своим правилам. Интервал считаем от даты полива. */
@@ -917,11 +1122,56 @@ function gfNextWaterAt(m,fromMs){
   d.setUTCHours(17,0,0,0); // 20:00 МСК — как в оригинале
   return d.getTime();
 }
-// Приводим уже стоящие растения к сезонному интервалу (локально, до первого рендера).
-state.mine.forEach(m=>{if(m.lastWater)m.nextWater=gfNextWaterAt(m,m.lastWater);});
+// (раньше здесь каждую загрузку пересчитывался nextWater и стирал «отложить» — теперь см. normalizePlant)
 const $=s=>document.querySelector(s);
+function showModal(el){
+  el.classList.add('show');
+  setTimeout(()=>{const f=el.querySelector('input:not([type=hidden]),select,textarea,button:not(.mclose)')||el.querySelector('.mclose');if(f&&f.offsetParent!==null)f.focus()},40);
+}
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Tab')return;
+  const card=document.querySelector('.modal.show .modal-card');if(!card)return;
+  const f=[...card.querySelectorAll('a[href],button:not([disabled]),input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(x=>x.offsetParent!==null);
+  if(!f.length)return;
+  const first=f[0],last=f[f.length-1];
+  if(!card.contains(document.activeElement)){e.preventDefault();first.focus()}
+  else if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+  else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+});
 const P=id=>PLANTS.find(p=>p.id===id);
 const speciesOf=sid=>sid?.startsWith('cus:')?state.custom.find(c=>'cus:'+c.id===sid):P(sid);
+const PHOTO_RE=/^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
+const safePhoto=p=>typeof p==='string'&&PHOTO_RE.test(p)?p:'';
+const defaultWater=m=>{const sp=speciesOf(m.sid);return sp&&sp.water?sp.water:m.water};
+/* Приводит растение к корректному виду: числа, даты, notified, токсичность каталожных видов.
+   Существующие даты (в т.ч. «отложить») НЕ пересчитываются — только достраиваются пустые. */
+function normalizePlant(m){
+  if(!m||typeof m!=='object')return null;
+  const num=(v,fb,lo,hi)=>{v=+v;return Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):fb};
+  const now=Date.now(),o=Object.assign({},m);
+  o.id=typeof m.id==='string'&&m.id?m.id:uid();
+  o.sid=m.sid?String(m.sid):'';
+  o.name=String(m.name||'Растение');o.emoji=String(m.emoji||'🌿');
+  o.nickname=m.nickname?String(m.nickname):'';o.room=m.room?String(m.room):'';
+  o.water=Math.round(num(m.water,7,1,90));o.feed=Math.round(num(m.feed,14,1,180));o.repot=Math.round(num(m.repot,24,1,120));
+  o.feedFrom=Math.round(num(m.feedFrom,3,1,12));o.feedTo=Math.round(num(m.feedTo,10,1,12));
+  o.lastWater=num(m.lastWater,now,0,8.64e15);o.lastFeed=num(m.lastFeed,now,0,8.64e15);o.lastRepot=num(m.lastRepot,now,0,8.64e15);
+  o.nextWater=num(m.nextWater,NaN,0,8.64e15);o.nextFeed=num(m.nextFeed,NaN,0,8.64e15);o.nextRepot=num(m.nextRepot,NaN,0,8.64e15);
+  if(!Number.isFinite(o.nextWater))o.nextWater=gfNextWaterAt(o,o.lastWater);
+  if(!Number.isFinite(o.nextFeed))o.nextFeed=nextFrom(o.lastFeed,o.feed);
+  if(!Number.isFinite(o.nextRepot))o.nextRepot=nextFrom(o.lastRepot,o.repot*30);
+  o.notified=Object.assign({water:0,feed:0,repot:0},m.notified&&typeof m.notified==='object'?m.notified:{});
+  const sp=o.sid&&!o.sid.startsWith('cus:')?P(o.sid):null;
+  o.toxic=sp?!!sp.toxic:!!m.toxic;
+  o.photo=safePhoto(m.photo)||null;
+  return o;
+}
+if(!Array.isArray(state.mine))state.mine=[];
+if(!Array.isArray(state.custom))state.custom=[];
+if(!Array.isArray(state.deletedIds))state.deletedIds=[];
+if(!Array.isArray(state.pending))state.pending=[];
+state.custom=state.custom.filter(c=>c&&c.id&&c.name);
+state.mine=state.mine.map(normalizePlant).filter(Boolean);
 const dayKey=ts=>new Date(ts).toDateString();
 function tasks(m){
   const season=[m.feedFrom||3,m.feedTo||10];
@@ -935,7 +1185,7 @@ function tasks(m){
 function mskDay(ts){const d=new Date(ts+3*3600e3);return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())} const dl=t=>Math.round((mskDay(t.due)-mskDay(Date.now()))/DAY); function dueLab(t){const d=dl(t);if(d<0)return 'сегодня!';if(d===0)return 'сегодня';if(d===1)return 'завтра';return 'через '+d+' дн.'}
 
 /* ============ КОНФИГ И SUPABASE ============ */
-let sb=null, SBUSER=null, CHAT_ID=null, waitingTg=false, tgPollTimer=null;
+let sb=null, SBUSER=null, CHAT_ID=null, waitingTg=false, tgPollTimer=null, signOutRequested=false, loginBusy=null;
 function getCfg(){
   if(OWNER_CONFIG.url&&OWNER_CONFIG.key&&OWNER_CONFIG.botName){
     return {url:OWNER_CONFIG.url,key:OWNER_CONFIG.key,botName:OWNER_CONFIG.botName.replace(/^@/,''),hardcoded:true};
@@ -957,10 +1207,11 @@ function initSb(){
     sb.auth.getSession().then(({data})=>{if(data.session)onLogin(data.session.user,false)});
     sb.auth.onAuthStateChange(async (ev,sess)=>{
       if(ev==='PASSWORD_RECOVERY'){showReset();return}
-      if((ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&sess&&!SBUSER)await onLogin(sess.user,true);
+      if((ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&sess&&!SBUSER)onLogin(sess.user,true);
       if(ev==='SIGNED_OUT'){
         SBUSER=null;CHAT_ID=null;waitingTg=false;stopPoll();
-        state=JSON.parse(localStorage.getItem(LS)||'null')||defaults();
+        if(signOutRequested){signOutRequested=false;state=defaults();try{localStorage.removeItem(LS)}catch(e){}}
+        else{try{state=Object.assign(defaults(),JSON.parse(localStorage.getItem(LS)||'null')||{})}catch(e){state=defaults()}state.mine=(state.mine||[]).map(normalizePlant).filter(Boolean)}
         renderAll();toast('Вы вышли — локальный режим 💾','warn');
       }
     });
@@ -985,84 +1236,22 @@ function renderOwnerPanel(){
     ?'✅ Конфиг сохранён в этом браузере (режим теста). Для раздачи сайта впишите его в OWNER_CONFIG вверху файла.'
     :'Заполните три поля и сохраните — либо сразу впишите OWNER_CONFIG в начало файла.';
 }
-  /* ═══ v2 · Правка D: одноразовый код привязки Telegram ═══
-   Старую строку с ?start= искать и удалять НЕ нужно — блок перехватит её сам. */
-const gfOpen = window.open.bind(window);
+  /* ═══ Привязка Telegram: одноразовый код (живёт 10 минут) ═══ */
 async function gfConnectTelegram(){
-  if(!sb||!SBUSER){toast('Сначала войдите в аккаунт ☁️','warn');return;}
+  if(!sb||!SBUSER){toast('Сначала войдите в аккаунт ☁️','warn');return false}
+  const cfg=getCfg();
+  // окно открываем сразу, внутри клика: после await мобильные браузеры блокируют попапы
+  let w=null;try{w=window.open('about:blank','_blank');if(w)w.opener=null}catch(e){}
   const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  const rnd=crypto.getRandomValues(new Uint8Array(12));
+  const rnd=crypto.getRandomValues(new Uint8Array(16));
   let code='';for(const b of rnd)code+=chars[b%chars.length];
   const {error}=await sb.from('tg_link_codes').insert({code,user_id:SBUSER.id,expires_at:new Date(Date.now()+10*60000).toISOString()});
-  if(error){toast('Не удалось создать код: '+error.message,'err');return;}
-  gfOpen('https://t.me/'+OWNER_CONFIG.botName+'?start='+code,'_blank');
+  if(error){if(w)try{w.close()}catch(e){}toast('Не удалось создать код: '+error.message,'err');return false}
+  const url='https://t.me/'+cfg.botName+'?start='+code;
+  if(w&&!w.closed)w.location.href=url;else location.href=url;
   toast('Нажмите Start в Telegram — код действует 10 минут ⏳');
+  return true;
 }
-window.open=function(url){
-  if(typeof url==='string'&&url.includes('t.me/')&&url.includes('?start=')){gfConnectTelegram();return null;}
-  return gfOpen.apply(null,arguments);
-};
-document.addEventListener('click',function(e){
-  const a=e.target&&e.target.closest?e.target.closest('a[href*="t.me/"]'):null;
-  if(a&&a.href&&a.href.includes('?start=')){e.preventDefault();e.stopPropagation();gfConnectTelegram();}
-},true);
-  /* ═══ v2 · Интервал: подсказка сезонного значения + сброс к дефолту ═══ */
-function gfDefaultWater(m){
-  if(typeof PLANTS!=='undefined'){
-    const sp=PLANTS.find(p=>p.id===m.sid);
-    if(sp)return sp.water;
-  }
-  const cu=(state.custom||[]).find(c=>c.id===m.sid||c.name===m.name);
-  if(cu)return cu.water;
-  return m.water;
-}
-function gfEnhanceIntervals(){
-  const grid=document.getElementById('mineGrid');
-  if(!grid||typeof gfWaterDays!=='function')return;
-  grid.querySelectorAll('[data-act="water"]').forEach(btn=>{
-    let card=btn;
-    while(card.parentElement&&card.parentElement.id!=='mineGrid')card=card.parentElement;
-    if(!card.parentElement||card.parentElement.id!=='mineGrid')return;
-    if(card.querySelector('.gf-reset'))return;
-    const m=state.mine[+btn.dataset.i];
-    if(!m)return;
-    let leaf=null;
-    card.querySelectorAll('*').forEach(el=>{
-      if(/раз в\s*\d+\s*дн/.test(el.textContent)){
-        if(!leaf||el.textContent.length<leaf.textContent.length)leaf=el;
-      }
-    });
-    if(!leaf)return;
-    const row=leaf.children.length===0?leaf.parentElement:leaf;
-    const eff=gfWaterDays(m,m.lastWater||Date.now());
-    const def=gfDefaultWater(m);
-    if(eff!==m.water){
-      const b=document.createElement('span');
-      b.className='gf-season';
-      b.textContent='❄️ '+eff+' дн.';
-      b.title='Сезонный интервал: базовый '+m.water+' дн. × зимний коэффициент';
-      b.style.cssText='font-size:12px;font-weight:700;color:#2b62a0;background:#e4eefb;border-radius:999px;padding:3px 9px;margin-left:6px;white-space:nowrap';
-      row.appendChild(b);
-    }
-    const r=document.createElement('button');
-    r.className='gf-reset';r.type='button';r.textContent='↺';
-    r.title='Сбросить интервал к дефолту: раз в '+def+' дн.';
-    r.style.cssText='margin-left:6px;width:28px;height:28px;border-radius:8px;border:1.5px solid #b9cf9a;background:#fff;color:#41603c;font-size:15px;cursor:pointer;line-height:1;vertical-align:middle';
-    r.addEventListener('click',ev=>{
-      ev.stopPropagation();
-      m.water=gfDefaultWater(m);
-      m.nextWater=gfNextWaterAt(m,m.lastWater||Date.now());
-      m.notified=m.notified||{};m.notified.water=0;
-      persistPlant(m);renderAll();
-      const e2=gfWaterDays(m,m.lastWater||Date.now());
-      toast('↺ Интервал сброшен: раз в '+m.water+' дн.'+(e2!==m.water?' (зимой '+e2+' дн.)':''));
-    });
-    row.appendChild(r);
-  });
-}
-const gfGridEl=document.getElementById('mineGrid');
-if(gfGridEl){new MutationObserver(()=>gfEnhanceIntervals()).observe(gfGridEl,{childList:true,subtree:true});}
-gfEnhanceIntervals();
 /* ═══════════ GF FUN PACK v2 · облачные фото + лайтбокс, достижения, полить всё, совет дня, звук, бэкап ═══════════ */
 (function(){
   if(typeof state==='undefined'||typeof PLANTS==='undefined')return;
@@ -1072,7 +1261,7 @@ gfEnhanceIntervals();
   if(gfFun.sound===undefined)gfFun.sound=true;
   const gfFunSave=()=>localStorage.setItem(KEY,JSON.stringify(gfFun));
   const gfPlural=(n,a,b,c)=>{const x=n%10,y=n%100;if(x===1&&y!==11)return a;if(x>=2&&x<=4&&(y<12||y>14))return b;return c;};
-  let gfOverlay=null,gfAC=null,gfCloudPhotos={},gfHooked=false;
+  let gfOverlay=null,gfAC=null;
 
   const GF_CSS=`
   .gf-fab{position:fixed;right:18px;bottom:18px;z-index:150;width:56px;height:56px;border-radius:50%;border:0;background:var(--grn,#2e7d43);color:#fff;font-size:24px;cursor:pointer;box-shadow:0 10px 26px rgba(21,42,28,.3);transition:.15s}
@@ -1117,25 +1306,10 @@ gfEnhanceIntervals();
   .gf-lb-actions{display:flex;gap:10px;flex-wrap:wrap}
   `;
 
-  /* ── Облачные фото ── */
-  async function gfSyncPhotos(){
-    try{
-      if(typeof sb==='undefined'||!sb||typeof SBUSER==='undefined'||!SBUSER)return;
-      const {data,error}=await sb.from('plants').select('id,photo').eq('user_id',SBUSER.id);
-      if(error||!data)return;
-      const map={};data.forEach(r=>{map[r.id]=r.photo||null;});
-      for(const m of state.mine){ if(m.photo&&!map[m.id]){map[m.id]=m.photo;sb.from('plants').update({photo:m.photo}).eq('id',m.id).then(()=>{});} }
-      gfCloudPhotos=map;
-      state.mine.forEach(m=>{if(m.id in map)m.photo=map[m.id];});
-      saveLocal();renderAll();
-    }catch(e){}
-  }
-  function gfTryHook(){
-    if(gfHooked)return;
-    try{ if(typeof sb!=='undefined'&&sb){ gfHooked=true;
-      sb.auth.onAuthStateChange((ev,ses)=>{if(ses&&ses.user)setTimeout(gfSyncPhotos,400);});
-      if(typeof SBUSER!=='undefined'&&SBUSER)gfSyncPhotos();
-    } }catch(e){}
+  /* ── Фото: хранятся только в облаке (в localStorage не пишутся) ── */
+  async function gfPushPhoto(m,value){
+    if(!(sb&&SBUSER))return null;
+    try{const {error}=await sb.from('plants').update({photo:value}).eq('id',m.id);return error||null}catch(e){return e}
   }
   function gfPickPhoto(m){
     const inp=document.createElement('input');inp.type='file';inp.accept='image/*';
@@ -1148,11 +1322,11 @@ gfEnhanceIntervals();
         const c=document.createElement('canvas');c.width=Math.round(w);c.height=Math.round(h);
         c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
         const dataUrl=c.toDataURL('image/jpeg',0.8);
-        m.photo=dataUrl;gfCloudPhotos[m.id]=dataUrl;saveLocal();renderAll();gfCheckBadges(false);
-        if(typeof sb!=='undefined'&&sb&&typeof SBUSER!=='undefined'&&SBUSER){
-          const {error}=await sb.from('plants').update({photo:dataUrl}).eq('id',m.id);
-          toast(error?('Облако: '+error.message):'📸 Фото сохранено и синхронизировано',error?'err':'');
-        } else toast('📸 Фото добавлено локально. Войди в аккаунт — и оно появится на всех устройствах.');
+        m.photo=dataUrl;saveLocal();renderAll();gfCheckBadges(false);
+        if(sb&&SBUSER){
+          const err=await gfPushPhoto(m,dataUrl);
+          toast(err?('Облако: '+(err.message||err)):'📸 Фото сохранено и синхронизировано',err?'err':'');
+        } else toast('📸 Фото хранятся только в облаке — войдите в аккаунт, иначе после перезагрузки оно пропадёт.','warn');
         const lb=document.getElementById('gfLightbox');if(lb&&lb.classList.contains('open'))gfOpenLightbox(m);
       };
       img.onerror=()=>{URL.revokeObjectURL(url);toast('Не удалось прочитать изображение','err');};
@@ -1160,11 +1334,12 @@ gfEnhanceIntervals();
     inp.click();
   }
   async function gfRemovePhoto(m){
-    m.photo=null;delete gfCloudPhotos[m.id];saveLocal();renderAll();
-    if(typeof sb!=='undefined'&&sb&&typeof SBUSER!=='undefined'&&SBUSER){const {error}=await sb.from('plants').update({photo:null}).eq('id',m.id);if(error)toast('Облако: '+error.message,'err');}
+    m.photo=null;saveLocal();renderAll();
+    const err=await gfPushPhoto(m,null);if(err)toast('Облако: '+(err.message||err),'err');
     toast('Фото удалено');
   }
   function gfOpenLightbox(m){
+    const ph=safePhoto(m.photo);if(!ph)return;
     let lb=document.getElementById('gfLightbox');
     if(!lb){lb=document.createElement('div');lb.id='gfLightbox';lb.className='gf-lb';document.body.appendChild(lb);
       lb.addEventListener('click',e=>{if(e.target===lb||e.target.closest('[data-lbclose]'))lb.classList.remove('open');});}
@@ -1172,26 +1347,10 @@ gfEnhanceIntervals();
       +'<div class="gf-lb-imgwrap"><img class="gf-lb-img" alt=""></div>'
       +'<div class="gf-lb-actions"><button class="gf-btn ghost" data-lbchange>🔄 Заменить</button><button class="gf-btn ghost" data-lbdel>🗑 Удалить</button></div></div>';
     lb.querySelector('.gf-lb-title').textContent=m.nickname||m.name;
-    const img=lb.querySelector('.gf-lb-img');img.src=m.photo;img.style.cursor='default';
+    const img=lb.querySelector('.gf-lb-img');img.src=ph;img.style.cursor='default';
     lb.querySelector('[data-lbchange]').onclick=()=>gfPickPhoto(m);
     lb.querySelector('[data-lbdel]').onclick=()=>{gfRemovePhoto(m);lb.classList.remove('open');};
     lb.classList.add('open');
-  }
-  function gfEnhancePhotos(){
-    const grid=document.getElementById('mineGrid');if(!grid)return;
-    grid.querySelectorAll('[data-act="water"]').forEach(btn=>{
-      let card=btn;while(card.parentElement&&card.parentElement.id!=='mineGrid')card=card.parentElement;
-      if(!card.parentElement||card.parentElement.id!=='mineGrid')return;
-      const m=state.mine[+btn.dataset.i];if(!m||!m.emoji)return;
-      if(m.id in gfCloudPhotos)m.photo=gfCloudPhotos[m.id];
-      let avatar=null;card.querySelectorAll('*').forEach(el=>{if(!avatar&&el.children.length===0&&el.textContent.trim()===m.emoji)avatar=el;});
-      if(!avatar||avatar.dataset.gfPhoto)return;
-      avatar.dataset.gfPhoto='1';avatar.style.position='relative';avatar.style.cursor='pointer';
-      avatar.title=m.photo?'Открыть фото':'Добавить фото растения';
-      avatar.addEventListener('click',ev=>{ev.stopPropagation();if(m.photo)gfOpenLightbox(m);else gfPickPhoto(m);});
-      if(m.photo){[...avatar.childNodes].forEach(n=>{if(n.nodeType===3)n.remove();});avatar.style.backgroundImage='url('+m.photo+')';avatar.style.backgroundSize='cover';avatar.style.backgroundPosition='center';}
-      if(!avatar.querySelector('.gf-cambadge')){const cam=document.createElement('span');cam.className='gf-cambadge';cam.textContent=m.photo?'🔍':'📷';cam.style.cssText='position:absolute;right:-5px;bottom:-5px;font-size:13px;background:#fff;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.25);pointer-events:none';avatar.appendChild(cam);}
-    });
   }
   /* ── Достижения / серия ── */
   function gfStreak(){const days=new Set(gfFun.log.map(l=>new Date(l.at).toDateString()));let d=new Date(),s=0;if(!days.has(d.toDateString())){d.setDate(d.getDate()-1);if(!days.has(d.toDateString()))return 0;}while(days.has(d.toDateString())){s++;d.setDate(d.getDate()-1);}return s;}
@@ -1210,7 +1369,7 @@ gfEnhanceIntervals();
     {id:'photo',icon:'📸',name:'Фотограф',desc:'Добавь фото растения',test:()=>state.mine.some(m=>m.photo)},
   ];
   function gfCheckBadges(silent){GF_BADGES.forEach(b=>{if(!gfFun.badges[b.id]&&b.test()){gfFun.badges[b.id]=Date.now();if(!silent){toast('🏆 Достижение: '+b.icon+' '+b.name+'!');gfConfetti();}}});gfFunSave();}
-  function gfConfetti(){const em=['🎉','','✨','💧','🪴'];for(let i=0;i<14;i++){const s=document.createElement('div');s.className='gf-confetti';s.textContent=em[i%em.length];s.style.left=(20+Math.random()*60)+'vw';s.style.top=(30+Math.random()*30)+'vh';s.style.animationDelay=(Math.random()*0.2)+'s';document.body.appendChild(s);setTimeout(()=>s.remove(),1400);}}
+  function gfConfetti(){const em=['🎉','🌿','✨','💧','🪴'];for(let i=0;i<14;i++){const s=document.createElement('div');s.className='gf-confetti';s.textContent=em[i%em.length];s.style.left=(20+Math.random()*60)+'vw';s.style.top=(30+Math.random()*30)+'vh';s.style.animationDelay=(Math.random()*0.2)+'s';document.body.appendChild(s);setTimeout(()=>s.remove(),1400);}}
   function gfDropSound(){if(!gfFun.sound)return;try{gfAC=gfAC||new (window.AudioContext||window.webkitAudioContext)();const o=gfAC.createOscillator(),g=gfAC.createGain();o.type='sine';o.frequency.setValueAtTime(880,gfAC.currentTime);o.frequency.exponentialRampToValueAtTime(220,gfAC.currentTime+0.18);g.gain.setValueAtTime(0.09,gfAC.currentTime);g.gain.exponentialRampToValueAtTime(0.001,gfAC.currentTime+0.2);o.connect(g);g.connect(gfAC.destination);o.start();o.stop(gfAC.currentTime+0.22);}catch(e){}}
 
   /* ── Полить всё / совет дня / панель / бэкап ── */
@@ -1232,8 +1391,18 @@ gfEnhanceIntervals();
     document.getElementById('gfExportBtn').onclick=gfExport;document.getElementById('gfImportBtn').onclick=gfImport;}
   function gfOpenPanel(){gfRenderPanel();gfOverlay.classList.add('open');}
   function gfExport(){const data={app:'green-friend',exportedAt:new Date().toISOString(),state,gfFun};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='green-friend-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();URL.revokeObjectURL(a.href);toast('📤 Бэкап скачан');}
-  function gfImport(){const inp=document.createElement('input');inp.type='file';inp.accept='application/json';inp.onchange=()=>{const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.state||!d.state.mine)throw new Error('bad');if(!confirm('Заменить текущую коллекцию данными из бэкапа?'))return;state.mine=d.state.mine;state.custom=d.state.custom||[];if(d.gfFun){gfFun=d.gfFun;gfFun.log=gfFun.log||[];gfFun.badges=gfFun.badges||{};}saveLocal();gfFunSave();renderAll();gfRenderPanel();toast('📥 Бэкап загружен');}catch(e){toast('Не удалось прочитать бэкап','err');}};r.readAsText(f);};inp.click();}
-  function gfCareLogger(e){const a=e.target.closest('[data-act]');if(!a)return;const m=state.mine[+a.dataset.i];if(!m)return;gfFun.log.push({k:a.dataset.act,at:Date.now(),id:m.id,n:m.nickname||m.name});if(gfFun.log.length>2000)gfFun.log=gfFun.log.slice(-2000);gfFunSave();if(a.dataset.act==='water')gfDropSound();gfCheckBadges(false);gfUpdateWaterAll();if(gfOverlay&&gfOverlay.classList.contains('open'))gfRenderPanel();}
+  function gfImport(){const inp=document.createElement('input');inp.type='file';inp.accept='application/json';inp.onchange=()=>{const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=async()=>{try{
+    const d=JSON.parse(r.result);if(!d.state||!Array.isArray(d.state.mine))throw new Error('bad');
+    if(!confirm('Заменить текущую коллекцию данными из бэкапа?'))return;
+    state.mine=d.state.mine.map(normalizePlant).filter(Boolean);
+    state.custom=(Array.isArray(d.state.custom)?d.state.custom:[]).filter(c=>c&&c.id&&c.name);
+    state.pending=[];
+    if(d.gfFun){gfFun=d.gfFun;gfFun.log=gfFun.log||[];gfFun.badges=gfFun.badges||{};}
+    saveLocal();gfFunSave();renderAll();gfRenderPanel();
+    if(sb&&SBUSER){const ok=await syncAllToCloud(true);toast(ok?'📥 Бэкап загружен и синхронизирован ☁️':'📥 Бэкап загружен, но облако обновить не удалось','warn')}
+    else toast('📥 Бэкап загружен');
+  }catch(e){toast('Не удалось прочитать бэкап','err');}};r.readAsText(f);};inp.click();}
+    function gfCareLogger(e){const a=e.target.closest('[data-act]');if(!a)return;const m=state.mine[+a.dataset.i];if(!m)return;gfFun.log.push({k:a.dataset.act,at:Date.now(),id:m.id,n:m.nickname||m.name});if(gfFun.log.length>2000)gfFun.log=gfFun.log.slice(-2000);gfFunSave();if(a.dataset.act==='water')gfDropSound();gfCheckBadges(false);gfUpdateWaterAll();if(gfOverlay&&gfOverlay.classList.contains('open'))gfRenderPanel();}
 
   /* ── init ── */
   const st=document.createElement('style');st.textContent=GF_CSS;document.head.appendChild(st);
@@ -1244,27 +1413,15 @@ gfEnhanceIntervals();
   if(gfFun.photos){state.mine.forEach(m=>{if(!m.photo&&gfFun.photos[m.id])m.photo=gfFun.photos[m.id];});gfFun.photos={};gfFunSave();saveLocal();}
   gfCheckBadges(true);gfTipBar();
   const grid=document.getElementById('mineGrid');
-  if(grid){new MutationObserver(()=>{gfEnhancePhotos();gfUpdateWaterAll();}).observe(grid,{childList:true,subtree:true});}
-  gfEnhancePhotos();gfUpdateWaterAll();setInterval(gfUpdateWaterAll,20000);
-  setInterval(gfTryHook,600);gfTryHook();
+  if(grid){
+    const openPhoto=el=>{const av=el.closest('[data-photo]');if(!av)return false;const m=state.mine[+av.dataset.photo];if(!m)return true;if(safePhoto(m.photo))gfOpenLightbox(m);else gfPickPhoto(m);return true};
+    grid.addEventListener('click',e=>{openPhoto(e.target)});
+    grid.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('[data-photo]')){e.preventDefault();openPhoto(e.target)}});
+  }
+  window.gfUpdateWaterAll=gfUpdateWaterAll;gfUpdateWaterAll();setInterval(gfUpdateWaterAll,20000);
   document.addEventListener('click',gfCareLogger,true);
 })();
 /* ═══ END GF FUN PACK ═══ */
-/* ═══ GF PHOTO CLOUD-ONLY: фото не попадают в localStorage ═══ */
-(function(){
-  const GF_LS_KEY='gf.data';
-  const origSet=Storage.prototype.setItem;
-  Storage.prototype.setItem=function(k,v){
-    if(k===GF_LS_KEY&&typeof v==='string'&&v.indexOf('"photo":"data:')!==-1){
-      try{
-        const o=JSON.parse(v);
-        (o.mine||[]).forEach(m=>{delete m.photo;});
-        v=JSON.stringify(o);
-      }catch(e){}
-    }
-    return origSet.call(this,k,v);
-  };
-})();  
 function renderAuthUI(){
   const btn=$('#authBtn'),mode=$('#modePill');
   if(SBUSER){
@@ -1285,14 +1442,14 @@ $('#btnSbSave').addEventListener('click',()=>{
   initSb();renderTg();toast('Конфиг сохранён ☁️ Теперь можно зарегистрироваться');
 });
 $('#authBtn').addEventListener('click',()=>{
-  if(SBUSER){sb.auth.signOut()}
+  if(SBUSER){signOutRequested=true;sb.auth.signOut().then(r=>{if(r&&r.error)signOutRequested=false})}
   else openAuthModal();
 });
 function openAuthModal(){
   if(!sb){toast('Облако ещё не настроено владельцем сайта ⚙️','warn');return}
   $('#aMsg').textContent='';
   $('#authMain').style.display='';$('#forgotBox').style.display='none';$('#resetBox').style.display='none';
-  $('#authModal').classList.add('show');
+  showModal($('#authModal'));
 }
 let authMode='in';
 $('#tabIn').addEventListener('click',()=>setAuthMode('in'));
@@ -1335,7 +1492,7 @@ $('#fSend').addEventListener('click',async()=>{
 function showReset(){
   $('#authMain').style.display='none';$('#forgotBox').style.display='none';$('#resetBox').style.display='';
   $('#rMsg').textContent='';$('#rPass').value='';
-  $('#authModal').classList.add('show');
+  showModal($('#authModal'));
 }
 $('#rSend').addEventListener('click',async()=>{
   const pass=$('#rPass').value;
@@ -1347,79 +1504,180 @@ $('#rSend').addEventListener('click',async()=>{
   toast('Пароль изменён ✅ Теперь вы вошли с новым паролем');
   renderAuthUI();
 });
-async function onLogin(user,greet){
+function onLogin(user,greet){
+  if(loginBusy)return loginBusy;
+  if(SBUSER&&SBUSER.id===user.id)return Promise.resolve();
+  loginBusy=doLogin(user,greet)
+    .catch(e=>{console.error(e);toast('Не удалось загрузить данные из облака','err');renderAuthUI()})
+    .finally(()=>{loginBusy=null});
+  return loginBusy;
+}
+async function doLogin(user,greet){
   SBUSER=user;CHAT_ID=null;
-  let [{data:rows,error:e1},{data:crows,error:e2},{data:prof}]=await Promise.all([
+  // на устройстве остались данные другого аккаунта — не смешиваем
+  if(state.owner&&state.owner!==user.id)state=defaults();
+  const [r1,r2,r3]=await Promise.all([
     sb.from('plants').select('*').order('created_at'),
     sb.from('custom_species').select('*').order('created_at'),
     sb.from('profiles').select('chat_id').eq('id',user.id).maybeSingle()
   ]);
-  if(e1||e2){toast('Ошибка БД: владелец сайта ещё не выполнил SQL-скрипт ⚙️','err');renderAuthUI();renderTg();return}
-  CHAT_ID=prof?.chat_id||null;
-  state.custom=(crows||[]).map(r=>{
-    const se=FEED_OVR['cus:'+r.id]||FEED_DEF;
-    return {id:r.id,name:r.name,emoji:r.emoji,water:r.water_days,feed:r.feed_days,repot:r.repot_months,feedFrom:r.feed_from??se[0],feedTo:r.feed_to??se[1],light:r.light||'',hum:r.humidity||'',temp:r.temp||'',tip:r.tip||'',toxic:!!r.toxic};
-  });
+  if(r1.error||r2.error){toast('Ошибка БД: владелец сайта ещё не выполнил SQL-скрипт ⚙️','err');renderAuthUI();renderTg();return}
+  CHAT_ID=r3.data?.chat_id||null;
+  let rows=r1.data||[];
+  // отложенные удаления (удалили офлайн или при сбое сети)
   if(state.deletedIds&&state.deletedIds.length){
-    await sb.from('plants').delete().in('id',state.deletedIds);
-    rows=(rows||[]).filter(r=>!state.deletedIds.includes(r.id));
-    state.deletedIds=[];
+    const ids=state.deletedIds.slice();
+    const {error}=await sb.from('plants').delete().in('id',ids);
+    if(!error)state.deletedIds=state.deletedIds.filter(x=>!ids.includes(x));
+    rows=rows.filter(r=>!ids.includes(r.id));
   }
   const migKey='gf.migrated.'+user.id;
-  if(!rows.length&&state.mine.length&&!localStorage.getItem(migKey)){
-    toast('Переносим локальные растения в облако… ☁️');
-    const up=[];state.custom.forEach(sp=>up.push({id:sp.id,user_id:user.id,name:sp.name,emoji:sp.emoji,water_days:sp.water,feed_days:sp.feed,repot_months:sp.repot,feed_from:sp.feedFrom,feed_to:sp.feedTo,light:sp.light,humidity:sp.hum,temp:sp.temp,tip:sp.tip,toxic:sp.toxic}));
-    if(up.length)await sb.from('custom_species').upsert(up);
-    await sb.from('plants').upsert(state.mine.map(plantToRow));
-    localStorage.setItem(migKey,'1');
-  }else{
-    state.mine=(rows||[]).map(rowToPlant);
-    localStorage.setItem(migKey,'1');
+  const migrated=!!localStorage.getItem(migKey);
+  const pend=new Set(state.pending||[]);
+  const delSet=new Set(state.deletedIds||[]);
+  const cloudPlants=rows.map(rowToPlant).filter(Boolean);
+  const cloudCustom=(r2.data||[]).map(rowToCustom);
+  const pIds=new Set(cloudPlants.map(m=>m.id)),cIds=new Set(cloudCustom.map(c=>c.id));
+  // что с этого устройства нужно отправить в облако: ещё не синхронизированное + первый вход (слияние, а не замена)
+  const upPlants=state.mine.filter(m=>!delSet.has(m.id)&&(pend.has(m.id)||(!migrated&&!pIds.has(m.id))));
+  const upCustom=state.custom.filter(c=>pend.has(c.id)||(!migrated&&!cIds.has(c.id)));
+  let failed=false;
+  if(upPlants.length||upCustom.length){
+    toast('Переносим локальные данные в облако… ☁️');
+    if(upCustom.length){const {error}=await sb.from('custom_species').upsert(upCustom.map(customToRow));if(error){failed=true;console.error(error)}}
+    for(let k=0;k<upPlants.length;k+=40){
+      const {error}=await sb.from('plants').upsert(upPlants.slice(k,k+40).map(m=>plantToRow(m,true)));
+      if(error){failed=true;console.error(error)}
+    }
   }
+  const upP=new Set(upPlants.map(m=>m.id)),upC=new Set(upCustom.map(c=>c.id));
+  state.mine=[...cloudPlants.filter(m=>!upP.has(m.id)),...upPlants];
+  state.custom=[...cloudCustom.filter(c=>!upC.has(c.id)),...upCustom];
+  state.pending=failed?[...upPlants.map(m=>m.id),...upCustom.map(c=>c.id)]:[];
+  state.owner=user.id;
+  if(!failed)localStorage.setItem(migKey,'1');
+  else toast('Часть данных пока не отправилась в облако — повторим автоматически','warn');
   saveLocal();renderAll();loadStats();
   if(greet)toast('Добро пожаловать! Данные синхронизированы ☁️');
 }
 const iso=ts=>new Date(ts).toISOString();
-function plantToRow(m){
-  return {id:m.id,user_id:SBUSER.id,sid:m.sid,name:m.name,emoji:m.emoji,nickname:m.nickname||null,room:m.room||null,
+const tsOr=(v,fb)=>{const t=v?+new Date(v):NaN;return Number.isFinite(t)?t:fb};
+function plantToRow(m,withPhoto){
+  const row={id:m.id,user_id:SBUSER.id,sid:m.sid,name:m.name,emoji:m.emoji,nickname:m.nickname||null,room:m.room||null,
     water_days:m.water,feed_days:m.feed,repot_months:m.repot,feed_from:m.feedFrom||3,feed_to:m.feedTo||10,
     light:m.light,humidity:m.hum,temp:m.temp,tip:m.tip,toxic:m.toxic,
     last_water:iso(m.lastWater),last_feed:iso(m.lastFeed),last_repot:iso(m.lastRepot),
     next_water_at:iso(m.nextWater),next_feed_at:iso(m.nextFeed),next_repot_at:iso(m.nextRepot),notified:m.notified};
+  // фото тяжёлое: отправляем только при переносе/импорте, а не при каждом поливе
+  if(withPhoto===true){const ph=safePhoto(m.photo);if(ph)row.photo=ph}
+  return row;
 }
 function rowToPlant(r){
   const se=FEED_OVR[r.sid]||FEED_DEF;
-  return {id:r.id,sid:r.sid,name:r.name,emoji:r.emoji,nickname:r.nickname||'',room:r.room||'',
+  const created=tsOr(r.created_at,Date.now());
+  return normalizePlant({id:r.id,sid:r.sid,name:r.name,emoji:r.emoji,nickname:r.nickname||'',room:r.room||'',
     water:r.water_days,feed:r.feed_days,repot:r.repot_months,feedFrom:r.feed_from??se[0],feedTo:r.feed_to??se[1],
     light:r.light||'',hum:r.humidity||'',temp:r.temp||'',tip:r.tip||'',toxic:!!r.toxic,
-    lastWater:+new Date(r.last_water),lastFeed:+new Date(r.last_feed),lastRepot:+new Date(r.last_repot),
-    nextWater:r.next_water_at?+new Date(r.next_water_at):nextAt(r.water_days),
-    nextFeed:r.next_feed_at?+new Date(r.next_feed_at):nextAt(r.feed_days),
-    nextRepot:r.next_repot_at?+new Date(r.next_repot_at):nextAt(r.repot_months*30),
-    notified:r.notified||{}};
+    lastWater:tsOr(r.last_water,created),lastFeed:tsOr(r.last_feed,created),lastRepot:tsOr(r.last_repot,created),
+    nextWater:tsOr(r.next_water_at,NaN),nextFeed:tsOr(r.next_feed_at,NaN),nextRepot:tsOr(r.next_repot_at,NaN),
+    notified:r.notified||{},photo:r.photo||null});
 }
+function rowToCustom(r){
+  const se=FEED_OVR['cus:'+r.id]||FEED_DEF;
+  const n=(v,fb)=>Number.isFinite(+v)&&+v>0?+v:fb;
+  return {id:r.id,name:String(r.name||'Без названия'),emoji:String(r.emoji||'🌿'),
+    water:n(r.water_days,7),feed:n(r.feed_days,14),repot:n(r.repot_months,24),
+    feedFrom:r.feed_from??se[0],feedTo:r.feed_to??se[1],
+    light:r.light||'',hum:r.humidity||'',temp:r.temp||'',tip:r.tip||'',toxic:!!r.toxic};
+}
+const customToRow=sp=>({id:sp.id,user_id:SBUSER.id,name:sp.name,emoji:sp.emoji,water_days:sp.water,feed_days:sp.feed,repot_months:sp.repot,feed_from:sp.feedFrom,feed_to:sp.feedTo,light:sp.light,humidity:sp.hum,temp:sp.temp,tip:sp.tip,toxic:sp.toxic});
+const markPending=id=>{if(!state.pending)state.pending=[];if(!state.pending.includes(id))state.pending.push(id)};
+const unmarkPending=id=>{if(!state.pending)return;const i=state.pending.indexOf(id);if(i>=0)state.pending.splice(i,1)};
 async function persistPlant(m){
   saveLocal();
-  if(sb&&SBUSER){const {error}=await sb.from('plants').upsert(plantToRow(m));if(error)toast('Синхронизация: '+error.message,'err')}
+  if(sb&&SBUSER){
+    try{
+      const {error}=await sb.from('plants').upsert(plantToRow(m));
+      if(error)throw error;
+      unmarkPending(m.id);
+    }catch(e){markPending(m.id);toast('Синхронизация: '+((e&&e.message)||e)+' — повторим позже','err')}
+    saveLocal();
+  }
 }
 async function persistDelete(m){
   if(!state.deletedIds)state.deletedIds=[];
-  state.deletedIds.push(m.id);
-  if(sb&&SBUSER){
-    const {error}=await sb.from('plants').delete().eq('id',m.id);
-    if(error){toast('Не удалось удалить из облака: '+error.message,'err');return false}
-    state.deletedIds=state.deletedIds.filter(x=>x!==m.id);
-  }
+  if(!state.deletedIds.includes(m.id))state.deletedIds.push(m.id);
+  unmarkPending(m.id);
   saveLocal();
+  if(sb&&SBUSER){
+    try{
+      const {error}=await sb.from('plants').delete().eq('id',m.id);
+      if(error)throw error;
+      state.deletedIds=state.deletedIds.filter(x=>x!==m.id);
+    }catch(e){toast('Из облака удалим при следующей синхронизации','warn')}
+    saveLocal();
+  }
   return true;
 }
 async function persistCustom(sp){
   saveLocal();
-  if(sb&&SBUSER){await sb.from('custom_species').upsert({id:sp.id,user_id:SBUSER.id,name:sp.name,emoji:sp.emoji,water_days:sp.water,feed_days:sp.feed,repot_months:sp.repot,feed_from:sp.feedFrom,feed_to:sp.feedTo,light:sp.light,humidity:sp.hum,temp:sp.temp,tip:sp.tip,toxic:sp.toxic})}
+  if(sb&&SBUSER){
+    try{
+      const {error}=await sb.from('custom_species').upsert(customToRow(sp));
+      if(error)throw error;
+      unmarkPending(sp.id);
+    }catch(e){markPending(sp.id);toast('Синхронизация карточки: '+((e&&e.message)||e),'err')}
+    saveLocal();
+  }
 }
 async function persistCustomDelete(id){
-  saveLocal();
-  if(sb&&SBUSER){await sb.from('custom_species').delete().eq('id',id)}
+  unmarkPending(id);saveLocal();
+  if(sb&&SBUSER){
+    const {error}=await sb.from('custom_species').delete().eq('id',id);
+    if(error)toast('Не удалось удалить карточку из облака: '+error.message,'err');
+  }
+}
+/* Повторная отправка того, что не ушло в облако (сеть пропала, ошибка БД) */
+async function flushPending(){
+  if(!(sb&&SBUSER)||loginBusy)return;
+  try{
+    if(state.deletedIds&&state.deletedIds.length){
+      const ids=state.deletedIds.slice();
+      const {error}=await sb.from('plants').delete().in('id',ids);
+      if(!error)state.deletedIds=state.deletedIds.filter(x=>!ids.includes(x));
+    }
+    const pend=state.pending||[];
+    if(pend.length){
+      const cs=state.custom.filter(c=>pend.includes(c.id)),ps=state.mine.filter(m=>pend.includes(m.id));
+      if(cs.length){const {error}=await sb.from('custom_species').upsert(cs.map(customToRow));if(!error)cs.forEach(c=>unmarkPending(c.id))}
+      if(ps.length){const {error}=await sb.from('plants').upsert(ps.map(m=>plantToRow(m,true)));if(!error)ps.forEach(m=>unmarkPending(m.id))}
+      state.pending=(state.pending||[]).filter(id=>state.mine.some(m=>m.id===id)||state.custom.some(c=>c.id===id));
+    }
+    saveLocal();
+  }catch(e){console.warn('flushPending',e)}
+}
+window.addEventListener('online',flushPending);
+setInterval(flushPending,60000);
+/* Полная выгрузка локальной коллекции в облако (импорт бэкапа); replace=true — лишнее в облаке удаляется */
+async function syncAllToCloud(replace){
+  if(!(sb&&SBUSER))return true;
+  try{
+    if(state.custom.length){const {error}=await sb.from('custom_species').upsert(state.custom.map(customToRow));if(error)throw error}
+    for(let k=0;k<state.mine.length;k+=40){
+      const {error}=await sb.from('plants').upsert(state.mine.slice(k,k+40).map(m=>plantToRow(m,true)));
+      if(error)throw error;
+    }
+    if(replace){
+      const keep=new Set(state.mine.map(m=>m.id)),keepC=new Set(state.custom.map(c=>c.id));
+      const {data:pr}=await sb.from('plants').select('id').eq('user_id',SBUSER.id);
+      const del=(pr||[]).map(r=>r.id).filter(id=>!keep.has(id));
+      if(del.length){const {error}=await sb.from('plants').delete().in('id',del);if(error)throw error}
+      const {data:cr}=await sb.from('custom_species').select('id').eq('user_id',SBUSER.id);
+      const delC=(cr||[]).map(r=>r.id).filter(id=>!keepC.has(id));
+      if(delC.length){const {error}=await sb.from('custom_species').delete().in('id',delC);if(error)throw error}
+    }
+    state.pending=[];saveLocal();loadStats();return true;
+  }catch(e){console.error(e);return false}
 }
 
 /* ============ TELEGRAM-БОКС ============ */
@@ -1453,9 +1711,8 @@ function renderTg(){
 $('#tgBox').addEventListener('click',async e=>{
   if(e.target.closest('[data-authopen]')){openAuthModal();return}
   if(e.target.closest('[data-tggo]')){
-    const cfg=getCfg();
-    window.open(`https://t.me/${cfg.botName}?start=${SBUSER.id}`,'_blank');
-    waitingTg=true;renderTg();startPoll();return;
+    if(await gfConnectTelegram()){waitingTg=true;renderTg();startPoll()}
+    return;
   }
   if(e.target.closest('[data-tgcheck]')){
     const ok=await checkChat();
@@ -1464,7 +1721,8 @@ $('#tgBox').addEventListener('click',async e=>{
   }
   if(e.target.closest('[data-tgcancel]')){waitingTg=false;stopPoll();renderTg();return}
   if(e.target.closest('[data-tgoff]')){
-    await sb.from('profiles').update({chat_id:null}).eq('id',SBUSER.id);
+    const {error}=await sb.from('profiles').update({chat_id:null}).eq('id',SBUSER.id);
+    if(error){toast('Не удалось отключить: '+error.message,'err');return}
     CHAT_ID=null;renderTg();toast('Telegram отключён','warn');return;
   }
 });
@@ -1499,6 +1757,7 @@ function barHtml(t){
   const lab=dueLab(t);
   return `<div class="bar"><div class="bar-l"><span>${t.emoji} ${t.type==='water'?'Полив':'Подкормка'}</span><span>${lab}</span></div><div class="track"><div class="fill ${cls}" style="width:${pct}%"></div></div></div>`;
 }
+let mineRendered=false;
 function renderMine(){
   const box=$('#mineGrid'),empty=$('#mineEmpty');
   $('#mineMeta').textContent=state.mine.length?`${state.mine.length} шт. на подоконнике`:'пока пусто';
@@ -1509,6 +1768,7 @@ function renderMine(){
   if(!state.mine.length){box.style.display='none';box.innerHTML='';empty.style.display='block';return}
   empty.style.display='none';box.style.display='grid';
   if(!list.length){box.innerHTML=`<div class="empty" style="display:block;grid-column:1/-1"><p>В комнате «${esc(state.roomFilter)}» растений нет.</p></div>`;return}
+  const openIds=new Set([...box.querySelectorAll('.pcard.open')].map(c=>c.dataset.id));
   box.innerHTML=list.map(m=>{
     const i=state.mine.indexOf(m);
     const ts=tasks(m);
@@ -1517,15 +1777,17 @@ function renderMine(){
     const st=dl(worst)<0?'bad':dl(worst)<=0?'warn':'ok';
     const chipTxt=st==='ok'?'💚 всё в порядке':`${worst.emoji} ${worst.label}${dl(worst)<=0?' — '+dueLab(worst):''}`;
     const rd=dl(ts[2]);
-    return `<article class="pcard reveal">
+    const isOpen=openIds.has(m.id),ph=safePhoto(m.photo);
+    const effW=gfWaterDays(m,m.lastWater||Date.now()),defW=defaultWater(m);
+    return `<article class="pcard reveal${mineRendered?' in':''}${isOpen?' open':''}" data-id="${esc(m.id)}">
       <div class="pcard-top">
-        <div class="pemoji">${m.emoji}</div>
+        <div class="pemoji${ph?' has-photo':''}" data-photo="${i}" role="button" tabindex="0" title="${ph?'Открыть фото':'Добавить фото растения'}"${ph?` style="background-image:url('${ph}')"`:''}>${ph?'':esc(m.emoji)}<span class="gf-cambadge">${ph?'🔍':'📷'}</span></div>
         <div class="ptitles"><div class="pname">${esc(m.nickname||m.name)}</div>${m.nickname?`<div class="platin" style="font-style:normal">${esc(m.name)}</div>`:''}</div>
         <span class="chip ${st}">${chipTxt}</span>
       </div>
       <div class="room-row">🚪 <input class="roominp" list="roomList" data-room="${i}" value="${esc(m.room)}" placeholder="выберите комнату"></div>
       ${barHtml(ts[0])}
-      <div class="ints">💧 интервал: <button data-iw="-1" data-i="${i}" title="уменьшить интервал полива">−</button><span>раз в ${m.water} дн.</span><button data-iw="1" data-i="${i}" title="увеличить интервал полива">+</button><button class="post" data-post="${i}" title="сдвинуть ближайший полив на 1 день, без смены интервала">⏭ отложить на 1 дн.</button></div>
+      <div class="ints">💧 интервал: <button data-iw="-1" data-i="${i}" title="уменьшить интервал полива">−</button><span>раз в ${m.water} дн.</span><button data-iw="1" data-i="${i}" title="увеличить интервал полива">+</button><button class="post" data-post="${i}" title="сдвинуть ближайший полив на 1 день, без смены интервала">⏭ отложить на 1 дн.</button>${effW!==m.water?`<span class="gf-season" title="Сезонный интервал: базовый ${m.water} дн. × зимний коэффициент">❄️ ${effW} дн.</span>`:''}<button class="gf-reset" type="button" data-iwreset="${i}" title="Сбросить интервал к дефолту: раз в ${defW} дн.">↺</button></div>
       ${barHtml(ts[1])}
       <div class="repot-line">🪴 Пересадка: ${rd>0?'примерно через '+Math.max(1,Math.round(rd/30))+' мес.':'пора! грунт истощён'}</div>
       <div class="acts">
@@ -1534,7 +1796,7 @@ function renderMine(){
         <button class="act" data-act="repot" data-i="${i}">🪴 Пересадить</button>
         <button class="del" data-del="${i}">✕ убрать</button>
       </div>
-      <button class="toggle">Правила ухода ▾</button>
+      <button class="toggle">${isOpen?'Свернуть ▴':'Правила ухода ▾'}</button>
       <div class="care"><div>
         <dl>
           ${m.light?`<dt>☀️ Свет</dt><dd>${esc(m.light)}</dd>`:''}
@@ -1550,6 +1812,7 @@ function renderMine(){
       </div></div>
     </article>`;
   }).join('');
+  mineRendered=true;
   observeReveals();
 }
 $('#roomChips').addEventListener('click',e=>{
@@ -1563,11 +1826,22 @@ $('#mineGrid').addEventListener('change',e=>{
   toast(`Комната обновлена: ${m.room} 🚪`);
 });
 $('#mineGrid').addEventListener('click',async e=>{
-    const iw=e.target.closest('[data-iw]');
+    const rs=e.target.closest('[data-iwreset]');
+  if(rs){
+    const m=state.mine[+rs.dataset.iwreset];if(!m)return;
+    m.water=defaultWater(m);
+    m.nextWater=gfNextWaterAt(m,m.lastWater||Date.now());
+    m.notified=m.notified||{};m.notified.water=0;
+    persistPlant(m);renderAll();
+    const e2=gfWaterDays(m,m.lastWater||Date.now());
+    toast('↺ Интервал сброшен: раз в '+m.water+' дн.'+(e2!==m.water?' (зимой '+e2+' дн.)':''));
+    return;
+  }
+  const iw=e.target.closest('[data-iw]');
   if(iw){
     const m=state.mine[+iw.dataset.i];
     m.water=Math.min(90,Math.max(1,m.water+ +iw.dataset.iw));
-    m.nextWater=nextFrom(m.lastWater,m.water);
+    m.nextWater=gfNextWaterAt(m,m.lastWater||Date.now());
     persistPlant(m);renderAll();
     toast(`Интервал полива «${m.nickname||m.name}»: раз в ${m.water} дн. 💧`);
     return;
@@ -1598,7 +1872,7 @@ $('#mineGrid').addEventListener('click',async e=>{
       const idx=+d.dataset.del;
       const m=state.mine[idx];
       const ok=await persistDelete(m);
-      if(ok){state.mine.splice(idx,1);saveLocal();renderAll();loadStats();toast(`${m.name} убрано из дома 🍂`)}
+      if(ok){state.mine=state.mine.filter(x=>x!==m);saveLocal();renderAll();loadStats();toast(`${m.name} убрано из дома 🍂`)}
     }else{
       d.textContent='точно убрать?';d.dataset.arm='1';d.classList.add('arm');
       setTimeout(()=>{if(d.isConnected){d.textContent='✕ убрать';delete d.dataset.arm;d.classList.remove('arm')}},2500);
@@ -1626,7 +1900,7 @@ function startHousewarming(sid){
   $('#hsEmoji').textContent=sp?sp.emoji:'🪴';
   $('#hsTitle').textContent=`Новоселье: ${sp?sp.name:''}`;
   $('#hsNick').value='';$('#hsRoom').value='';
-  $('#hsModal').classList.add('show');
+  showModal($('#hsModal'));
   setTimeout(()=>$('#hsRoom').focus(),60);
 }
 $('#hsOk').addEventListener('click',()=>{
@@ -1639,9 +1913,9 @@ $('#hsOk').addEventListener('click',()=>{
     light:sp.light||'',hum:sp.hum||'',temp:sp.temp||'',tip:sp.tip||'',toxic:!!sp.toxic,
     nickname:$('#hsNick').value.trim(),room:$('#hsRoom').value.trim(),
     lastWater:now,lastFeed:now,lastRepot:now,
-    nextWater:nextAt(sp.water),nextFeed:nextAt(sp.feed),nextRepot:nextAt(sp.repot*30),
+    nextWater:0,nextFeed:nextAt(sp.feed),nextRepot:nextAt(sp.repot*30),
     notified:{water:0,feed:0,repot:0}};
-  state.mine.push(m);persistPlant(m);
+  m.nextWater=gfNextWaterAt(m,now);state.mine.push(m);persistPlant(m);
   $('#hsModal').classList.remove('show');
   renderAll();loadStats();
   toast(`${m.emoji} ${m.nickname||m.name} теперь живёт у вас дома 🏡`);
@@ -1674,18 +1948,21 @@ function renderCatalog(){
     const sid=p.custom?'cus:'+p.id:p.id;
     const homeCount=state.mine.filter(m=>m.sid===sid).length;
     const se=seasonOf(p);
-    return `<article class="ccard reveal" data-open="${sid}" style="transition-delay:${(idx%8)*40}ms">
-      ${p.custom?`<div class="c-tools"><button data-cedit="${p.id}" title="Редактировать">✏️</button><button data-cdel="${p.id}" title="Удалить">🗑</button></div>`:''}
-      <div class="cemoji">${p.emoji}</div>
+    return `<article class="ccard reveal" role="button" tabindex="0" aria-label="${esc(p.name)}" data-open="${esc(sid)}" style="transition-delay:${(idx%8)*40}ms">
+      ${p.custom?`<div class="c-tools"><button data-cedit="${esc(p.id)}" title="Редактировать">✏️</button><button data-cdel="${esc(p.id)}" title="Удалить">🗑</button></div>`:''}
+      <div class="cemoji">${esc(p.emoji)}</div>
       <div><div class="cname">${esc(p.name)}</div><div class="platin">${esc(p.latin||'своя карточка')}</div></div>
       <div class="dots">${dots(p.diff)}<span class="dlabel">${DLAB[p.diff]}</span></div>
       <div class="cmeta">💧 раз в ${p.water} дн. · 🧪 раз в ${p.feed} дн.<br>🪴 раз в ${p.repot} мес. · 🧪 сезон: ${MSHORT[se[0]-1]}–${MSHORT[se[1]-1]}</div>
       <div class="ctags">${p.custom?'<span class="tg-tag mine-tag">🛠 своя</span>':''}${homeCount?`<span class="tg-tag mine-tag">дома: ${homeCount}</span>`:''}${(p.tags||[]).map(t=>`<span class="tg-tag">${TAGS[t]}</span>`).join('')}${p.toxic?'<span class="tg-tag tox">⚠ токсично</span>':''}</div>
-      <button class="addbtn" data-add="${sid}">Взять домой +</button>
+      <button class="addbtn" data-add="${esc(sid)}">Взять домой +</button>
     </article>`;
   }).join('');
   observeReveals();
 }
+$('#catGrid').addEventListener('keydown',e=>{
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('.ccard')){e.preventDefault();openModal(e.target.dataset.open)}
+});
 $('#catGrid').addEventListener('click',e=>{
   const add=e.target.closest('[data-add]');
   if(add){e.stopPropagation();startHousewarming(add.dataset.add);return}
@@ -1723,7 +2000,7 @@ function openModal(sid){
   const btn=$('#mAdd');
   btn.dataset.add=sid;btn.disabled=false;
   btn.textContent='Взять домой +';
-  $('#modal').classList.add('show');
+  showModal($('#modal'));
 }
 $('#mAdd').addEventListener('click',e=>{
   $('#modal').classList.remove('show');
@@ -1828,7 +2105,7 @@ function updateHeader(){
   $('#stWeek').textContent=weekCount;
   $('#stNext').textContent=!state.mine.length?'—':dueLab(soon);
 }
-function renderAll(){renderMine();renderCatalog();renderCalendar();updateHeader();renderAuthUI();renderTg()}
+function renderAll(){renderMine();renderCatalog();renderCalendar();updateHeader();renderAuthUI();renderTg();if(window.gfUpdateWaterAll)window.gfUpdateWaterAll()}
 
 /* ============ НАПОМИНАНИЯ (вкладка открыта) ============ */
 function collectDue(){
